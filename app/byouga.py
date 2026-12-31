@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import html
+import json
 import os
 import pathlib
 import subprocess
@@ -127,7 +128,9 @@ def story_text(s, it):
                 continue
             iw = it["w"] - l - r
             if not c["ok"]:
-                full = "" if c["para"] in told else ' data-text="%s" data-style="%s"' % (html.escape(c["text"], True), html.escape(c["style"] or "", True))
+                full = "" if c["para"] in told else ' data-text="%s" data-style="%s" data-ex="%s"' % (
+                    html.escape(c["text"], True), html.escape(c["style"] or "", True),
+                    html.escape(json.dumps([c["ex"][0], [[i, s.doc.endn.get(x, 0)] for i, x in c["ex"][1]]], ensure_ascii=False), True))
                 told.add(c["para"])
                 z, y = line["size"] or 10, line["y"]
                 body = draw(line, iw, fr["vert"], s.doc) if line["its"] else \

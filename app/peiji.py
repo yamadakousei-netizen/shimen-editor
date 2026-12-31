@@ -226,18 +226,18 @@ class Peiji:
         return part, self.d.tree(part).getroot().find("Spread")
 
     # ------------------------------------------------ 頁の本文
-    def _texts(self, items):
-        """頁の枠と本文の印。ほかの頁とつながっていれば止める。"""
+    def _texts(self, items, keep=()):
+        """頁の枠と本文の印。ほかの頁とつながっていれば止める。keep は、ほかの頁に残る本文。"""
         fr = [x for e in items for x in e.iter("TextFrame", "EndnoteTextFrame")]
         ids = {x.get("Self") for x in fr}
         for x in fr:
             if x.tag == "EndnoteTextFrame":
                 raise IdmlError("後注の頁は、写したり消したりできない")
             if any(x.get(k, "n") not in ids | {"n"} for k in ("PreviousTextFrame", "NextTextFrame")):
-                raise IdmlError("前後の頁とつながった本文のある頁は、写したり消したりできない")
+                raise IdmlError("前後の頁とつながった本文のある頁は、写せない。「白紙を足す」なら、本文のつながる頁が入る")
         out = []
         for x in fr:
-            if x.get("ParentStory") not in out:
+            if x.get("ParentStory") not in out and x.get("ParentStory") not in keep:
                 out.append(x.get("ParentStory"))
         for sid in out:
             for e in self.d.story(sid).el.iter():
@@ -253,6 +253,9 @@ class Peiji:
     def op_page_dup(self, page, blank=False):
         """頁の写しを、すぐ後ろに足す。blank=True なら中を空にする（枠だけ残る）。"""
         page = int(page)
+        if blank and self._thread_on(page):                    # 本文が次の頁へ続く頁では、つながった頁を間に入れる
+            self._link_page(self._thread_on(page), page)
+            return "%s頁の後ろに、本文のつながる頁を足す" % self.doc.pages[page]["name"]
         b = self._book()
         i = self._sec_of(b, page)
         src = b["pages"][page]
@@ -286,7 +289,7 @@ class Peiji:
         if b["lens"][i] == 1:
             raise IdmlError("節の最後の1頁は消せない")
         p = b["pages"].pop(page)
-        texts = self._texts(p["items"])
+        texts = self._texts(p["items"], self._unlink(p["items"]))
         gone = {x.get("Self") for e in [p["el"]] + p["items"] for x in e.iter() if isinstance(x.tag, str) and x.get("Self")}
         for s in texts:
             st = self.d.story(s)

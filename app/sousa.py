@@ -17,8 +17,10 @@ import kumi
 import shashin
 from idml_core import Idml, IdmlError, _fix_tails, _remove, _set_props, _sib_indent
 from idml_yomu import Doc
+from chuuki import Chuuki, extras
 from danraku import Danraku
 from matome import Matome
+from nagare import Nagare
 from peiji import Peiji, _n
 
 NOSTYLE = "CharacterStyle/$ID/[No character style]"
@@ -36,12 +38,13 @@ def koz_on(on):
     return bool(k)
 
 
-class Shimen(Peiji, Matome, Danraku):
+class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare):
     def __init__(self, path):
         self.d = Idml(path)
         self.path = path
         self.undo_, self.redo_, self.log = [], [], []
         self._idn, self.clip, self.picked = 0, None, None
+        self.grow = False                                      # 本文があふれたら、頁を足す
         self.want, self.want_ids = [], []                      # 操作の後に選び直す語・枠
         self.layout()
 
@@ -73,6 +76,9 @@ class Shimen(Peiji, Matome, Danraku):
         try:
             msg = f(self, **a)
             self._settle()
+            grown = self._grow(op_name, over)
+            if grown:
+                msg += "　＋ 本文がつながる頁を %d 頁足す" % grown
             if any(v > over.get(k, 0) for k, v in self.over.items() if k in over):
                 raise IdmlError("本文が枠からあふれる")
             self.picked = self._pick_again()
@@ -83,7 +89,7 @@ class Shimen(Peiji, Matome, Danraku):
         del self.undo_[:-MAX_UNDO]
         self.redo_.clear()
         keep = {k: v for k, v in a.items() if k != "data"}
-        self.log.append(dict(op=op_name, args=keep, msg=msg))
+        self.log.append(dict(op=op_name, args=keep, msg=msg, **({"grow": True} if grown else {})))
         return msg
 
     def _pick_again(self):
@@ -123,7 +129,8 @@ class Shimen(Peiji, Matome, Danraku):
         part = {self.d.tree(n).getroot().find("Story").get("Self"): n for n in self.d.parts if n.startswith("Stories/")}
         for sid, fr in self.doc.threads().items():
             geo = [(n, i["id"], i["w"], i["h"], i["inset"], i["cols"], i["gut"]) for n, i in fr]
-            key = (self.d.parts[part[sid]], self.d.parts["Resources/Styles.xml"], repr(geo), repr(sorted(kumi.SUB)))
+            key = (self.d.parts[part[sid]], self.d.parts["Resources/Styles.xml"], repr(geo), repr(sorted(kumi.SUB)),
+                   repr([self.doc.endn.get(e.get(k)) for e in self.doc.storyx[sid].iter("Endnote", "EndnoteRange") for k in ("Self", "SourceEndnote")]))
             if sid in old and old[sid][0] == key:              # 変わっていない本文は組み直さない
                 self._memo[sid] = old[sid]
                 self.cols[sid], self.over[sid] = old[sid][1:3]
@@ -148,7 +155,7 @@ class Shimen(Peiji, Matome, Danraku):
                     a.kind in ("char", "br") for a in core[k].atoms)
                 c = dict(para=k, line=ls[0] if ls else None, lines=ls, base=base, ok=ok, words=[], attr=p["attr"],
                          br=p.get("br", p["attr"]), chars=p["chars"], text=core[k].text if k < len(core) else "",
-                         style=core[k].style if k < len(core) else None)
+                         style=core[k].style if k < len(core) else None, ex=extras(core[k]) if k < len(core) else ([], []))
                 c["size"] = ls[0]["size"] if ls else c["br"].get("PointSize", 12)
                 its = ls[0]["its"] if ls else []
                 c["lead"] = max((t.lead for t in its), default=kumi.lead_of(c["br"]))
@@ -277,7 +284,7 @@ class Shimen(Peiji, Matome, Danraku):
                 y = w["start"]
             groups = []
             for ch, tpl, ov, _ in w["chars"]:
-                if groups and groups[-1][1] is tpl and groups[-1][2] == ov and not (ov.get("RubyString")):
+                if groups and groups[-1][1] is tpl and (groups[-1][2] is ov or groups[-1][2] == ov and not ov.get("RubyString")):
                     groups[-1][0] += ch
                 else:
                     groups.append([ch, tpl, ov])

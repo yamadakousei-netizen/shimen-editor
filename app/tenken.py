@@ -95,6 +95,19 @@ def run(s):
             if not any(v[3] == n and hit(r, q) for v, q in zip(P, mid)) and not any(
                     m == n and k == "photo" and hit(r, ((x[0] + x[2]) / 2, (x[1] + x[3]) / 2)) for m, x, k, _ in R.values()):
                 add("見る", "中に語も写真もない囲み・網", n, id=i)
+    # つながった枠だけで、本文の入っていない頁
+    for sid, f in s.frames.items():
+        if f["flow"] and len({n for n, _ in f["items"]}) > 1:
+            full = {f["F"][x["f"]][0][0] for c in s.cols[sid] for x in c["lines"] if x["f"] is not None and x["its"]}
+            for n in sorted({n for n, _ in f["items"]} - full):
+                add("見る", "本文の枠だけで、文字の入っていない頁", n)
+    # 注の印と、註の一覧の数
+    kind, marks = s._marks()
+    lsid, run = s._note_list()
+    if run and marks and len(marks) != len(run):
+        k = s.cols[lsid][run[0][0]]["lines"]
+        add("見る", "注の印が %d、註の一覧が %d で、数が合わない" % (len(marks), len(run)), s.frames[lsid]["F"][k[0]["f"]][0][0] if k and k[0]["f"] is not None else None,
+            par=True, sid=lsid, para=run[0][0])
     # 写真の細かさ
     fair = []
     for i, (n, r, kind, it) in R.items():

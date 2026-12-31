@@ -37,8 +37,11 @@ class Doc:
         s.storyx={(m:=R(e.get('src')).find('Story')).get('Self'):m for e in dm if e.tag.endswith('}Story')}
         s.hidden={l.get('Self') for l in dm.iter('Layer') if l.get('Visible')=='false' or l.get('Printable')=='false'}
         pf=R('Resources/Preferences.xml'); dp=next(pf.iter('DocumentPreference')); s.W=float(dp.get('PageWidth')); s.H=float(dp.get('PageHeight'))
-        s._endno=0
-        s.pages=s._pages()
+        s._rng=None; s.pages=s._pages()
+        first={sid:fr[0][0] for sid,fr in s.threads().items()}   # 後注の番号：頁の順に通しで
+        s.endn={}
+        for sid in sorted(s.storyx,key=lambda k:first.get(k,1e9)):
+            for e in s.storyx[sid].iter('Endnote'): s.endn[e.get('Self')]=len(s.endn)+1
     def rgb(s,e):
         v=[float(x) for x in e.get('ColorValue').split()]
         if e.get('Space')=='CMYK':
@@ -64,7 +67,7 @@ class Doc:
         def content(e,ca):
             txt=[(e.text or '')]
             for c in e:
-                if isinstance(c,etree._ProcessingInstruction): txt.append(ACE.get((c.text or '').strip(),''))
+                if isinstance(c,etree._ProcessingInstruction): txt.append(s._rng if s._rng and (c.text or '').strip()=='4' else ACE.get((c.text or '').strip(),''))
                 txt.append(c.tail or '')
             for ch in ''.join(txt).replace('\ufeff',''): cur['chars'].append((ch,ca))
         def walk(e,pname,pl,cl,cname,ruby=None):
@@ -86,10 +89,11 @@ class Doc:
                 elif t=='Br':
                     cur['br']=cl; newp(pl)
                 elif t=='Endnote':
-                    s._endno+=1; a=dict(cl); a['_ruby']=str(s._endno); cur['chars'].append((EN,a))
+                    a=dict(cl); a['_ruby']=str(s.endn.get(c.get('Self'),'?')); cur['chars'].append((EN,a))
                 elif t=='Table':
                     cur['chars'].append((TBL,dict(cl,_t=len(cur['tables'])))); cur['tables'].append(s.table(c))
-                elif t in('EndnoteRange','HyperlinkTextSource','XMLElement','CrossReferenceSource','Change','HyperlinkTextDestination'): walk(c,pname,pl,cl,None)
+                elif t=='EndnoteRange': s._rng=str(s.endn.get(c.get('SourceEndnote'),'')); walk(c,pname,pl,cl,None); s._rng=None
+                elif t in('HyperlinkTextSource','XMLElement','CrossReferenceSource','Change','HyperlinkTextDestination'): walk(c,pname,pl,cl,None)
                 elif t=='Footnote': s.foot=getattr(s,'foot',0)+1; cur['chars'].append((EN,dict(cl,_ruby=str(s.foot))))
         walk(s.storyx[sid],None,{},{},None)
         if paras and not paras[-1]['chars']: paras.pop()

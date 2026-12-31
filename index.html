@@ -57,7 +57,7 @@ button:focus-visible,input:focus-visible{outline:3px solid #ff9f1a}
 <script src="web.js"></script>
 <script>
 const T='',$=q=>document.querySelector(q);
-let V=null,sels=[],zoom=1.35,turn=null,tool=null,busy=false,first=true,carry=true,keepText=true,panel=null,cur=0,clip=null,CHK=null;
+let V=null,sels=[],zoom=1.35,turn=null,tool=null,busy=false,first=true,carry=true,keepText=true,panel=null,grow=true,cur=0,clip=null,CHK=null;
 let FIND={q:'',nw:'',hits:null,cell:0,on:new Set()};
 const E=(t,a={},...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a))n.startsWith('on')?e[n]=v:n in e&&n!='style'?e[n]=v:e.setAttribute(n,v);e.append(...k);return e};
 function say(t,err){const m=$('#msg');m.textContent=t;m.className=err?'err':'';m.style.display='block';clearTimeout(say.t);say.t=setTimeout(()=>m.style.display='none',err?7000:4000)}
@@ -74,7 +74,7 @@ const call=(c,a={},raw)=>line(async()=>{
 });
 // 誌面を変えない問い合わせ（探す・点検）
 const ask=(c,a={})=>line(async()=>{const r=await send(c,a);if(r.error){say(r.error,true);return null}return r});
-const op=(o,args)=>call('op',{op:o,args});
+const op=(o,args)=>call('op',{op:o,args,grow});
 // ---- 座標：画面 → 頁 → 枠の中
 const th=()=>turn*Math.PI/180;
 function toPage(dx,dy){const c=Math.round(Math.cos(th())),s=Math.round(Math.sin(th()));return[(c*dx+s*dy)/zoom,(-s*dx+c*dy)/zoom]}
@@ -123,7 +123,7 @@ function draw(){
     const P=(t,f,o={})=>E('button',{textContent:t,onclick:f,...o}),to=async(o,a,k)=>{if(await op(o,a))toPageNo(k)};
     return E('div',{className:'leaf'},E('div',{className:'cap'},E('b',{},nm+' 頁'),
       P('前へ',()=>to('page.move',{page:n,to:n-1},n-1),{disabled:!n,title:'この頁を1つ前へ移す'}),P('後ろへ',()=>to('page.move',{page:n,to:n+1},n+1),{disabled:n>N-2,title:'この頁を1つ後ろへ移す'}),
-      P('写しを足す',()=>to('page.dup',{page:n},n+1),{title:'この頁と同じものを、すぐ後ろに足す'}),P('白紙を足す',()=>to('page.dup',{page:n,blank:true},n+1),{title:'この頁と同じ枠だけの頁を、すぐ後ろに足す'}),
+      P('写しを足す',()=>to('page.dup',{page:n},n+1),{title:'この頁と同じものを、すぐ後ろに足す'}),P('白紙を足す',()=>to('page.dup',{page:n,blank:true},n+1),{title:'枠だけの頁を、すぐ後ろに足す。本文が次の頁へ続く所では、本文のつながった頁になる'}),
       P('頁を消す',()=>confirm(nm+' 頁を消します（元に戻せます）')&&to('page.delete',{page:n},Math.max(0,n-1)),{disabled:N<2})),s)}));
   [m.scrollLeft,m.scrollTop]=first?[0,0]:keep;first=false;
   mark();side();
@@ -159,11 +159,11 @@ function side(){
   else if(sels.length&&sels[0].par)para(s);
   else if(sels.length&&!sels[0].id){
     const e=nodeOf(sels[0]),d=e.dataset,a={...sels[0]},page=+e.closest('.p').dataset.page;
-    const tx=E('input',{type:'text',id:'tx',value:d.text,onchange:x=>op('word.text',{...a,text:x.target.value})});
-    s.append(H3('選んだ語'),E('label',{},'文字',tx),num('大きさ pt',d.size,v=>op('word.format',{...a,size:v})),num('左右ずらし',d.shift,v=>op('word.format',{...a,shift:v})),
+    const tx=E('input',{type:'text',id:'tx',value:d.text,onchange:x=>x.target.value!=x.target.dataset.sent&&op('word.text',{...a,text:x.target.value})});
+    s.append(H3('選んだ語'),E('label',{},'文字',tx),Row(Kb('選んだ字にルビ',()=>after(tx,d.text,t=>op('word.text',{...a,text:t}),()=>rubyForm(d.text,tx,(q,v)=>op('word.ruby',{...a,start:q[0],end:q[1],ruby:v}),true))),Kb('注を足す',()=>after(tx,d.text,t=>op('word.text',{...a,text:t}),()=>noteForm(d.text,tx,{...a}))),...(/^\d+$/.test(d.note)?[Bt('注 '+d.note+' を消す',()=>op('note.delete',{...a,pos:+d.char}),{title:'後ろの番号を詰めます'})]:[])),num('大きさ pt',d.size,v=>op('word.format',{...a,size:v})),num('左右ずらし',d.shift,v=>op('word.format',{...a,shift:v})),
       num('上からの位置',(+d.start).toFixed(1),v=>op('word.move',{...a,start:v,carry})),
       E('label',{},'色',E('span',{className:'row'},...Object.entries(V.colors).filter(([k])=>!/Paper|Registration/.test(k)).map(([k,v])=>E('button',{title:k,ariaLabel:'色 '+k,onclick:()=>op('word.format',{...a,color:k}),style:`background:${v};width:22px;height:22px;padding:0;${d.color==k?'outline:3px solid #e8590c;':''}`})))),
-      H3('注番号'),E('label',{},'番号',E('input',{type:'text',value:d.note,placeholder:'なし',onchange:x=>op('word.note',{...a,char:+d.char,note:x.target.value.trim()})})),
+      H3('注番号・ルビの細かな調整'),E('label',{},'番号・ルビ',E('input',{type:'text',value:d.note,placeholder:'なし',onchange:x=>op('word.note',{...a,char:+d.char,note:x.target.value.trim()})})),
       num('上下の調整',d.dx,v=>d.note&&op('word.note',{...a,char:+d.char,note:d.note,dx:v})),num('左右の調整',d.dy,v=>d.note&&op('word.note',{...a,char:+d.char,note:d.note,dy:v})),
       Row(Bt('大 10.5',()=>op('word.format',{...a,size:10.5})),Bt('小 8',()=>op('word.format',{...a,size:8})),
         Bt('囲む',()=>op('box.add',{page,rect:wordRect(e,.22)})),Bt('網を敷く',()=>op('shade.add',{page,rect:wordRect(e,.22)})),
@@ -180,19 +180,47 @@ function side(){
   if(V.over)s.append(E('p',{style:'color:#a61e1e;font-weight:bold'},`枠からあふれた字が ${V.over} 字ある見込みです`));
   if(V.readonly)s.append(Hint(`流れる本文が ${V.readonly} 段落あります。押すと段落ごとに直せます。折り返しの位置は見込みで、本番は InDesign が決めます。`));
   s.append(H3('直しの案（Claude などが作った JSON）'),Row(Bt('案を読み込む',()=>pickFile('.json',async f=>{try{call('plan',{plan:JSON.parse(await f.text())})}catch(e){say('案のファイルを読めません',true)}}))));
-  V.plan.forEach((x,i)=>s.append(E('div',{className:'plan'},`${i+1}. ${x.why||x.op}`,E('div',{className:'hint'},x.show||''),x.state?E('b',{},x.state):Row(Bt('承認して直す',()=>call('plan_do',{i,yes:true})),Bt('見送る',()=>call('plan_do',{i,yes:false}))))));
+  V.plan.forEach((x,i)=>s.append(E('div',{className:'plan'},`${i+1}. ${x.why||x.op}`,E('div',{className:'hint'},x.show||''),x.state?E('b',{},x.state):Row(Bt('承認して直す',()=>call('plan_do',{i,yes:true,grow})),Bt('見送る',()=>call('plan_do',{i,yes:false}))))));
   s.append(H3(`直しの一覧（${V.log.length}）`),E('ol',{id:'log'},...V.log.map(t=>E('li',{},t))));
   if(panel)s.scrollTop=top;
 }
 // 流れる本文の段落
 function para(s){
   const e=nodeOf(sels[0]),d=e.dataset,a={sid:d.sid,para:+d.para};
-  const ta=E('textarea',{id:'pt',rows:9,value:d.text,onkeydown:x=>{if(x.key=='Enter'&&(x.ctrlKey||x.metaKey)){x.preventDefault();ta.blur()}},onchange:()=>op('para.text',{...a,text:ta.value})});
-  s.append(H3('選んだ段落'),ta,Row(Bt('直す',()=>{},{title:'Ctrl+Enter'}),Bt('この段落を消す',()=>op('para.delete',a))),
-    Hint('改行を入れると、そこで段落が分かれます。'+(d.text.includes('\uFFFC')?'「\uFFFC」は注や表の印で、消せません。':'')),
+  const ta=E('textarea',{id:'pt',rows:9,value:d.text,onkeydown:x=>{if(x.key=='Enter'&&(x.ctrlKey||x.metaKey)){x.preventDefault();ta.blur()}},onchange:()=>ta.value!=d.text&&ta.value!=ta.dataset.sent&&op('para.text',{...a,text:ta.value})});
+  const[rb,nt]=JSON.parse(d.ex||'[[],[]]'),fix=t=>op('para.text',{...a,text:t}),nums=rb.filter(r=>/^\d+$/.test(r[2])),yomi=rb.filter(r=>!/^\d+$/.test(r[2]));
+  s.append(H3('選んだ段落'),ta,Row(Bt('直す',()=>{},{title:'Ctrl+Enter'}),Kb('選んだ字にルビ',()=>after(ta,d.text,fix,()=>rubyForm(d.text,ta,(q,v)=>op('para.ruby',{...a,start:q[0],end:q[1],ruby:v})))),Kb('ここに注を足す',()=>after(ta,d.text,fix,()=>noteForm(d.text,ta,a))),Bt('この段落を消す',()=>op('para.delete',a))),
+    Hint('改行を入れると、そこで段落が分かれます。'+(d.text.includes('\uFFFC')?'「\uFFFC」は注や表の印です。注は下のボタンで消せます。':'')),
+    ...(yomi.length+nt.length+nums.length?[E('div',{className:'list'},...yomi.map(r=>E('div',{className:'hit'},E('b',{},'ルビ'),E('span',{style:'flex:1'},d.text.slice(r[0],r[1])+'（'+r[2]+'）'),Bt('外す',()=>op('para.ruby',{...a,start:r[0],end:r[1],ruby:''})))),
+      ...[...nt.map(r=>[r[0],r[1]]),...nums.map(r=>[r[0],r[2]])].map(r=>E('div',{className:'hit'},E('b',{},'注 '+r[1]),E('span',{style:'flex:1'},'…'+d.text.slice(Math.max(0,r[0]-8),r[0]+1).replace('\uFFFC','')),Bt('消す',()=>op('note.delete',{...a,pos:r[0]}),{title:'註の一覧からも消し、後ろの番号を詰めます'}))))]:[]),
     Row(Bt('前に段落を足す',()=>addPara(a,true)),Bt('後ろに段落を足す',()=>addPara(a,false)),Bt('1つ前へ移す',()=>op('para.move',{...a,step:-1})),Bt('1つ後ろへ移す',()=>op('para.move',{...a,step:1})),Bt('次の段落とつなぐ',()=>op('para.join',a))),
+    E('label',{className:'chk'},E('input',{type:'checkbox',checked:grow,onchange:x=>grow=x.target.checked}),'本文があふれたら、つながった頁を自動で足す'),
     E('label',{},'スタイル',E('select',{id:'ps',onchange:x=>op('para.style',{...a,style:x.target.value})},...[...new Set([d.style,...V.styles])].map(n=>E('option',{value:n,selected:n==d.style},n.replace('$ID/',''))))));
 }
+// 押しても文字の欄から離れないボタン（選んだ範囲を覚えておくため）
+const Kb=(t,f)=>E('button',{textContent:t,onmousedown:e=>e.preventDefault(),onclick:f});
+// 欄の文字を直しかけていたら、先に入れてから進む
+async function after(el,old,fix,f){
+  if(el.value==old){f();return}
+  if(/\n/.test(el.value)){say('改行を入れたときは、先に「直す」を押してください',true);return}
+  const v=el.value,q=[el.selectionStart,el.selectionEnd];el.dataset.sent=v;if(!await fix(v))return;
+  const n=$('#pt')||$('#tx');if(n&&n.value==v){n.setSelectionRange(...q);f()}}
+const range=el=>{const e=el.isConnected?el:$('#pt')||$('#tx');return[e.selectionStart,e.selectionEnd,e.value]};
+function rubyForm(text,el,go){
+  const[a,b,t]=range(el);if(a==b){say('先に、ルビを付ける字を右の欄の中で選んでください（なぞるか、Shift と矢印キー）',true);return}
+  const f=()=>go([a,b],$('#rb').value.trim());
+  $('#side').replaceChildren(H3('ルビを付ける'),E('p',{style:'font:18px "Yu Mincho",serif'},t.slice(a,b)),E('label',{},'ルビ',E('input',{type:'text',id:'rb',onkeydown:e=>{if(e.key=='Enter'&&!e.isComposing)f()}})),Row(Bt('付ける',f),Bt('やめる',side)),
+    Hint('選んだ字ぜんたいに付きます。1字ずつに分けるときは、字の数だけ空白で区切ります（例：よ ひと）。空のまま「付ける」を押すと、今のルビを外します。'));$('#rb').focus()}
+async function noteForm(text,el,a){
+  const[s,b,t]=range(el),pos=b;if(!pos){say('先に、注を付ける字のすぐ後ろを押してください',true);return}
+  const h=await ask('hint',{...a,pos});if(!h)return;const end=h.kind=='end';
+  const f=()=>op('note.add',{...a,pos,text:$('#nx')?$('#nx').value:'',...(end?{}:{num:+$('#nm').value||h.n})});
+  $('#side').replaceChildren(H3('注を足す'),E('p',{style:'font:16px "Yu Mincho",serif'},'…'+t.slice(Math.max(0,pos-10),pos).replace(/\uFFFC/g,''),E('mark',{},'注'),t.slice(pos,pos+6).replace(/\uFFFC/g,'')),
+    end?E('p',{},`注 ${h.n} になります。`):E('label',{},'番号',E('input',{type:'number',id:'nm',min:1,value:h.n})),
+    ...(end||h.list?[E('b',{},'註の文'),area('nx',f)]:[]),Row(Bt('足す',f,{title:'Ctrl+Enter'}),Bt('やめる',side)),
+    Hint((h.list?`註の一覧（${h.list} 件）の同じ番号の所にも入れます。`:'註の一覧が見つからないので、番号だけを付けます。')+'後ろの番号は1つずつずれます。'),
+    ...(!end&&!h.order?[Hint('この誌面の番号は、行の順に並んでいません。番号が合っているか確かめてください。')]:[]),
+    ...(h.list&&h.marks&&h.list!=h.marks?[Hint(`注の印は ${h.marks}、一覧は ${h.list} 件で、いま数が合っていません。`)]:[]));($('#nx')||$('#nm')).focus()}
 const area=(id,go)=>E('textarea',{id,rows:6,onkeydown:x=>{if(x.key=='Enter'&&(x.ctrlKey||x.metaKey)){x.preventDefault();go()}}});
 function addPara(a,before){
   const go=()=>{const t=$('#np').value;if(t.trim())op('para.add',{...a,before,text:t})};
@@ -221,7 +249,7 @@ function many(s){
 }
 // 探す・置きかえる
 async function search(){if(!FIND.q)return;const r=await ask('find',{q:FIND.q});if(!r)return;FIND.hits=r.hits;FIND.cell=r.cell;FIND.on=new Set(r.hits.map((h,i)=>h.ok?i:-1).filter(i=>i>=0));side()}
-function go(h){sels=h.sel?[h.sel]:h.word!=null?[{sid:h.sid,para:h.para,word:h.word}]:h.sid?[{par:true,sid:h.sid,para:h.para}]:[];mark();refreshBar();side();const e=sels.length&&nodeOf(sels[0]);if(e)(e.classList.contains('f')?e:e.querySelector('i,u')||e).scrollIntoView({block:'center',inline:'center'});else if(h.page!=null)toPageNo(h.page)}
+function go(h){sels=h.sel&&nodeOf(h.sel)?[h.sel]:h.word!=null?[{sid:h.sid,para:h.para,word:h.word}]:h.sid?[{par:true,sid:h.sid,para:h.para}]:[];mark();refreshBar();side();const e=sels.length&&nodeOf(sels[0]);if(e)(e.classList.contains('f')?e:e.querySelector('i,u')||e).scrollIntoView({block:'center',inline:'center'});else if(h.page!=null)toPageNo(h.page)}
 function findBox(s){
   const en=f=>e=>{if(e.key=='Enter'&&!e.isComposing)f()},H=FIND.hits;
   s.append(H3('探す・置きかえる'),E('label',{},'探す文字',E('input',{type:'text',id:'fq',value:FIND.q,oninput:e=>{FIND.q=e.target.value},onkeydown:en(search)})),E('label',{},'新しい文字',E('input',{type:'text',id:'fn',value:FIND.nw,oninput:e=>{FIND.nw=e.target.value},onkeydown:en(search)})),Row(Bt('探す',search)));

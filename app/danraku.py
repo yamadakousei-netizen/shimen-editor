@@ -66,8 +66,9 @@ class Danraku:
             raise IdmlError("文字がない")
         k = 0 if not ps else int(para) + (0 if before else 1)
         sty = style or (ps[int(para)].style if ps else self._usual_style())
+        like = [] if style or not ps else self._runs_like(st, int(para), "")      # となりの段落の、直接の書式も合わせる
         for i, x in enumerate(lines):
-            st.insert_paragraph(k + i, x, sty)
+            st.insert_paragraph(k + i, [(x, like[0][1])] if like else x, sty)
         self._want_par(sid, k)
         return "段落「%s」を足す" % _short(lines[0]) + ("（%d 段落）" % len(lines) if len(lines) > 1 else "")
 

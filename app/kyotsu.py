@@ -34,6 +34,7 @@ def do(cmd, a):
     elif cmd != "view":
         if d is None:
             raise IdmlError("ファイルを開いていない")
+        d.grow = bool(a.get("grow"))
         if cmd == "op":
             d.run(a["op"], **a.get("args", {}))
         elif cmd == "copy":
@@ -41,6 +42,8 @@ def do(cmd, a):
         elif cmd == "find":                              # 誌面を変えない命令は、結果だけを返す
             h, cell = d.find(a["q"])
             return dict(hits=h, cell=cell)
+        elif cmd == "hint":
+            return d.note_hint(**a)
         elif cmd == "check":
             return dict(found=tenken.run(d))
         elif cmd == "undo":

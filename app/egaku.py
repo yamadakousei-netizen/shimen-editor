@@ -29,7 +29,7 @@ def draw(line,inner_w,vert,doc,yo=0):
         k=e
     for g in runs.values():
         t=g[0][0]; a=t.a; rs=a.get('RubyFontSize',-1); rs=t.size/2 if rs<=0 else rs
-        a0=g[0][1]; a1=g[-1][1]+(g[-1][0].w if g[-1][0].cls!='E' else 0); r=t.ruby; f=css_font(a.get('AppliedFont',''))
+        a0=g[0][1]; a1=g[-1][1]+(g[-1][0].w if g[-1][0].cls!='E' else 0); r=t.ruby.replace(' ','').replace('　','') or ' '; f=css_font(a.get('AppliedFont',''))
         dig=r.isdigit(); L=rs if dig else rs*len(r)
         base=max(q.size for q,_ in g); c=yo+line['y']+S/2
         if not vert: continue
