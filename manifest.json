@@ -1,0 +1,1 @@
+{"name": "誌面エディタ（試作）", "short_name": "誌面エディタ", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#d9dcdf", "theme_color": "#24435c", "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml"}]}

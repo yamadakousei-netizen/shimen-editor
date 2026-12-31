@@ -1,0 +1,63 @@
+# -*- coding: utf-8 -*-
+"""kyotsu.py  画面から来る命令のうち、PC 版（app.py）とブラウザ版（web_api.py）で同じもの。"""
+import byouga
+import sousa
+import tenken
+from idml_core import IdmlError
+
+S = dict(doc=None, name="", koz=True, plan=[], saved=0)
+
+
+def open_(path, name, log=None):
+    """log があれば控えからの続き（まだ保存していない扱い）。"""
+    sousa.koz_on(S["koz"])
+    d = sousa.Shimen(path)
+    if log:
+        d.log = list(log)
+    S.update(doc=d, name=name, plan=[], saved=-1 if log else 0)
+
+
+def view():
+    d = S["doc"]
+    if d is None:
+        return dict(open=False)
+    return dict(open=True, name=S["name"], koz=S["koz"], colors=d.doc.colors, pages=[byouga.page(d, n) for n in range(len(d.doc.pages))],
+                size=[[p["w"], p["h"], p["name"]] for p in d.doc.pages], log=[x["msg"] for x in d.log],
+                undo=len(d.undo_), redo=len(d.redo_), over=sum(d.over.values()), dirty=len(d.undo_) != S["saved"],
+                pick=d.picked, clip=bool(d.clip), readonly=sum(1 for c in d.cols.values() for x in c if not x["ok"]), plan=S["plan"])
+
+
+def do(cmd, a):
+    d = S["doc"]
+    if cmd == "close":
+        S["doc"] = d = None
+    elif cmd != "view":
+        if d is None:
+            raise IdmlError("ファイルを開いていない")
+        if cmd == "op":
+            d.run(a["op"], **a.get("args", {}))
+        elif cmd == "copy":
+            d.copy(a.get("words", ()), a.get("ids", ()))
+        elif cmd == "find":                              # 誌面を変えない命令は、結果だけを返す
+            h, cell = d.find(a["q"])
+            return dict(hits=h, cell=cell)
+        elif cmd == "check":
+            return dict(found=tenken.run(d))
+        elif cmd == "undo":
+            d.undo()
+        elif cmd == "redo":
+            d.redo()
+        elif cmd == "font":
+            S["koz"] = bool(a["koz"])
+            sousa.koz_on(S["koz"])
+            d.layout()
+        elif cmd == "plan":                              # 直しの案（Claude などが作った JSON）
+            S["plan"] = [dict(x, state="") for x in sousa.check_plan(a["plan"])]
+        elif cmd == "plan_do":
+            x = S["plan"][int(a["i"])]
+            if a["yes"]:
+                d.run_plan(x)
+            x["state"] = "済" if a["yes"] else "見送り"
+        else:
+            raise IdmlError("命令 %s はない" % cmd)
+    return view()
