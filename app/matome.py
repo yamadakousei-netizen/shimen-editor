@@ -295,7 +295,7 @@ class Matome:
         """頁の点が入る縦組みの本文と、右端からの距離・行の頭からの距離。"""
         for sid, f in self.frames.items():
             for n, it in f["items"]:
-                if n != page or not f["vert"] or it["cols"] != 1 or len(f["items"]) != 1:
+                if n != page or f["flow"] or it["cols"] != 1:
                     continue
                 a, b, c, d, e, g = it["m"]
                 det = a * d - b * c

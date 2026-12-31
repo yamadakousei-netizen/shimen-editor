@@ -17,6 +17,7 @@ import kumi
 import shashin
 from idml_core import Idml, IdmlError, _fix_tails, _remove, _set_props, _sib_indent
 from idml_yomu import Doc
+from danraku import Danraku
 from matome import Matome
 from peiji import Peiji, _n
 
@@ -35,7 +36,7 @@ def koz_on(on):
     return bool(k)
 
 
-class Shimen(Peiji, Matome):
+class Shimen(Peiji, Matome, Danraku):
     def __init__(self, path):
         self.d = Idml(path)
         self.path = path
@@ -87,7 +88,7 @@ class Shimen(Peiji, Matome):
 
     def _pick_again(self):
         """動かした物を、動いた後の番号で選び直す。"""
-        out = [dict(id=i) for i in self.want_ids]
+        out = [dict(id=i) if isinstance(i, str) else dict(par=True, sid=i[0], para=i[1]) for i in self.want_ids]
         for sid, para, y in self.want:
             cs = self.cols.get(sid, [])
             for k, w in enumerate(cs[para]["words"] if para < len(cs) else []):
@@ -146,7 +147,8 @@ class Shimen(Peiji, Matome):
                 ok = vert and len(ls) <= 1 and n_core == len(p["chars"]) and all(
                     a.kind in ("char", "br") for a in core[k].atoms)
                 c = dict(para=k, line=ls[0] if ls else None, lines=ls, base=base, ok=ok, words=[], attr=p["attr"],
-                         br=p.get("br", p["attr"]), chars=p["chars"])
+                         br=p.get("br", p["attr"]), chars=p["chars"], text=core[k].text if k < len(core) else "",
+                         style=core[k].style if k < len(core) else None)
                 c["size"] = ls[0]["size"] if ls else c["br"].get("PointSize", 12)
                 its = ls[0]["its"] if ls else []
                 c["lead"] = max((t.lead for t in its), default=kumi.lead_of(c["br"]))
@@ -154,8 +156,14 @@ class Shimen(Peiji, Matome):
                     c["words"] = self._words(ls[0], base)
                 cs.append(c)
                 base += len(p["chars"]) + 1
+            # 流れる本文（つながった枠・横組み・折り返しの多い本文）は、位置でなく段落で扱う
+            wrap = sum(len(c["lines"]) > 1 for c in cs)
+            flow = not vert or len(fr) > 1 or wrap > .15 * len(cs)
+            if flow:
+                for c in cs:
+                    c.update(ok=False, words=[])
             self.cols[sid] = cs
-            self.frames[sid] = dict(F=F, vert=vert, items=fr)
+            self.frames[sid] = dict(F=F, vert=vert, items=fr, flow=flow)
             self._memo[sid] = (key, cs, ov, self.frames[sid])
 
     @staticmethod
@@ -183,7 +191,7 @@ class Shimen(Peiji, Matome):
         except (KeyError, IndexError):
             raise IdmlError("行がない")
         if edit and not c["ok"]:
-            raise IdmlError("この行は折り返しか特別な部品があり、位置の編集はできない")
+            raise IdmlError("この行は折り返しか特別な部品があり、位置の編集はできない。段落として直す")
         return c
 
     # ------------------------------------------------ 語を1字ずつの形で扱う
@@ -512,8 +520,13 @@ class Shimen(Peiji, Matome):
     def _put(self, sid, x, start, size, make, tol=2.0):
         """make(行) が作る字の並びを置き、置いた行の番号を返す。"""
         fr = self.frames[sid]
-        if not fr["vert"] or len(fr["items"]) != 1 or fr["items"][0][1]["cols"] != 1:
-            raise IdmlError("横組み・段組み・つながった枠の本文には、置けない")
+        if fr["flow"] or fr["items"][0][1]["cols"] != 1:
+            raise IdmlError("流れる本文には、位置を決めて置けない。段落として足す")
+        if not self.cols[sid]:                                 # 空の枠：はじめの行を作る
+            st = self.d.story(sid)
+            st.insert_paragraph(0, [("", {"PointSize": _n(size)})], self._usual_style())
+            ET.SubElement([e for e in st.el.iter("CharacterStyleRange")][-1], "Br")
+            self._settle()
         cs = [c for c in self.cols[sid] if c["line"] is not None and c["line"]["f"] is not None]
         near = min(cs, key=lambda c: abs(c["line"]["y"] + c["size"] / 2 - x), default=None)
         if near is not None and abs(near["line"]["y"] + near["size"] / 2 - x) <= tol and near["ok"]:
@@ -555,7 +568,7 @@ class Shimen(Peiji, Matome):
     def op_item_delete(self, id):
         n, e = self.d.item(id)
         if e.tag == "TextFrame":
-            raise IdmlError("本文の枠は消せない")
+            return self.op_frame_delete(id)
         _remove(e)
         self.d.touch(n)
         return "枠を消す"
@@ -693,6 +706,8 @@ class Shimen(Peiji, Matome):
                 raise IdmlError("ほかの頁とつながった本文があるので、白紙にできない")
             if it["tag"] == "TextFrame":
                 st = self.d.story(it["story"])
+                if not self.cols.get(it["story"]):
+                    continue
                 while len(st.paragraphs()) > 1:
                     st.delete_paragraph(len(st.paragraphs()) - 1)
                 c = self.cols[it["story"]][0]

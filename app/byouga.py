@@ -24,6 +24,7 @@ CSS = """
 .p i{position:absolute;font-style:normal;white-space:pre;writing-mode:vertical-rl}
 .p i.h{writing-mode:horizontal-tb}
 .p b{font-weight:normal}
+.p u{position:absolute}
 """
 
 
@@ -82,7 +83,7 @@ def page(s, n, inline=False):
         kind = "text" if text else "photo" if g is not None else "shade" if fill else "box"
         H.append('<div class="f %s%s" data-id="%s" data-kind=%s data-m="%s" data-w=%.3f data-h=%.3f%s style="%s">' % (
             kind, " master" if it["master"] else "", it["id"], kind, ",".join("%.6f" % v for v in (a, b, c, d, ox, oy)),
-            it["w"], it["h"], ' data-story="%s"' % it["story"] if text else "", st))
+            it["w"], it["h"], ' data-story="%s" data-flow=%d' % (it["story"], s.frames.get(it["story"], {}).get("flow", False)) if text else "", st))
         if g is not None:
             k = image(g)
             if k:
@@ -115,7 +116,7 @@ def story_text(s, it):
     if not fr:
         return ""
     t, l, b, r = it["inset"]
-    out = []
+    out, told = [], set()
     for c in s.cols[sid]:
         for line in c["lines"]:
             if line["f"] is not None:                          # 2段目からは、段の幅と間だけずらす
@@ -126,7 +127,12 @@ def story_text(s, it):
                 continue
             iw = it["w"] - l - r
             if not c["ok"]:
-                out.append('<b class=ro>%s</b>' % draw(line, iw, fr["vert"], s.doc))
+                full = "" if c["para"] in told else ' data-text="%s" data-style="%s"' % (html.escape(c["text"], True), html.escape(c["style"] or "", True))
+                told.add(c["para"])
+                z, y = line["size"] or 10, line["y"]
+                body = draw(line, iw, fr["vert"], s.doc) if line["its"] else \
+                    '<u style="left:%.2fpx;top:%.2fpx;width:%.2fpx;height:%.2fpx"></u>' % ((iw - y - z, 0, z, 2 * z) if fr["vert"] else (0, y, 2 * z, z))
+                out.append('<b class=pl data-sid="%s" data-para=%d%s>%s</b>' % (sid, c["para"], full, body))
                 continue
             for k, w in enumerate(c["words"]):
                 sub = dict(line, its=w["its"], pos=[q for x, q in zip(line["its"], line["pos"]) if x in w["its"]])

@@ -105,7 +105,16 @@ def can(its,j):
     if a.ch==b.ch and a.ch in '…‥─―—': return False
     if a.rid is not None and a.rid==b.rid and a.ruby and a.cls!='E' and a.a.get('RubyType')=='GroupRuby': return False
     return True
+_BR={}   # 行分けの控え（同じ字・同じ書式・同じ行の長さなら、計算し直さない）
 def breaks(its,L,indent,hang,fit=True):
+    n=len(its)
+    k=(round(L,4),round(indent,4),hang,fit,tuple((t.ch,t.cls,t.w,t.size,t.sc,t.tr,bool(t.ruby) and i+1<n and its[i+1].rid==t.rid and t.rid is not None and t.a.get('RubyType')=='GroupRuby') for i,t in enumerate(its)))
+    r=_BR.pop(k,None)
+    if r is None: r=_breaks(its,L,indent,hang,fit)
+    _BR[k]=r
+    if len(_BR)>3000: del _BR[next(iter(_BR))]
+    return r
+def _breaks(its,L,indent,hang,fit=True):
     """段落の行分け。段落全体で無理の合計が小さくなる分け方を選ぶ（fit=False なら先頭から詰める）。"""
     n=len(its); INF=1e18; best=[INF]*(n+1); nxt=[n]*(n+1); hv=[False]*(n+1); best[n]=0
     em=its[0].size if its else 1
