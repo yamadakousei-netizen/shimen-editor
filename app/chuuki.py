@@ -370,23 +370,9 @@ class Chuuki:
         if x is None:
             raise IdmlError("ここに注はない")
         n, told = x["num"], []
-        lsid, run = self._note_list()
         if kind == "end":
-            st, notes = self.d.story(sid), self._note_story()
-            e = next(e for e in st.el.iter("Endnote") if e.get("Self") == x["id"])
-            c = e.getparent()
-            _remove(e if _kids(c) != [e] else c)
-            self.d.touch(st.part)
-            r = next((r for r in notes.el.iter("EndnoteRange") if r.get("SourceEndnote") == x["id"]), None) if notes else None
-            if r is not None:
-                gone = [r]                                     # 次の注の範囲の手前まで（範囲の外に出た文も同じ注のもの）
-                while gone[-1].getnext() is not None and gone[-1].getnext().tag != "EndnoteRange":
-                    gone.append(gone[-1].getnext())
-                if gone[-1].getnext() is None and gone[-1].tag != "Br" and r.getprevious() is not None and r.getprevious().tag == "Br":
-                    gone.insert(0, r.getprevious())
-                for g in gone:
-                    _remove(g)
-                self.d.touch(notes.part)
+            st = self.d.story(sid)
+            self._drop_mark(st, next(e for e in st.el.iter("Endnote") if e.get("Self") == x["id"]))
             later = len(M) - n
         else:
             pads = _pad([y["csr"].get("RubyString") for y in M])
@@ -399,7 +385,35 @@ class Chuuki:
                 self.d.touch(self.d.story(y["sid"]).part)
             self.d.touch(self.d.story(sid).part)
             later = len(late)
-        if run and n <= len(run) and (kind == "end" or alone):
+        if (kind == "end" or alone) and self._list_drop(n):
+            told.append("註の一覧からも消す")
+        if word is None:
+            self._want_par(sid, para)
+        if later:
+            told.append("後ろの %d 個の番号を詰める" % later)
+        return "注 %d を消す" % n + ("（%s）" % "、".join(told) if told else "")
+
+    def _drop_mark(self, st, e):
+        """後注の印と、後注の本文の中の範囲を消す。"""
+        c, me, notes = e.getparent(), e.get("Self"), self._note_story()
+        _remove(e if _kids(c) != [e] else c)
+        self.d.touch(st.part)
+        r = next((r for r in notes.el.iter("EndnoteRange") if r.get("SourceEndnote") == me), None) if notes else None
+        if r is not None:
+            gone = [r]                                         # 次の注の範囲の手前まで（範囲の外に出た文も同じ注のもの）
+            while gone[-1].getnext() is not None and gone[-1].getnext().tag != "EndnoteRange":
+                gone.append(gone[-1].getnext())
+            if gone[-1].getnext() is None and gone[-1].tag != "Br" and r.getprevious() is not None and r.getprevious().tag == "Br":
+                gone.insert(0, r.getprevious())
+            for g in gone:
+                _remove(g)
+            self.d.touch(notes.part)
+        return me
+
+    def _list_drop(self, n):
+        """註の一覧から n 番を消し、後ろの番号を詰める。"""
+        lsid, run = self._note_list()
+        if run and n <= len(run):
             st = self.d.story(lsid)
             end = run[n][0] if n < len(run) else run[n - 1][0] + 1
             if n == len(run) and n > 1 and run[n - 1][0] - run[n - 2][0] == 2 and not st.paragraphs()[run[n - 1][0] - 1].text.strip("　 "):
@@ -407,9 +421,5 @@ class Chuuki:
             self._renumber(lsid, run[n:], -1, _pad([q.group(2) for _, q in run]))
             for k in range(end - 1, run[n - 1][0] - 1, -1):
                 st.delete_paragraph(k)
-            told.append("註の一覧からも消す")
-        if word is None:
-            self._want_par(sid, para)
-        if later:
-            told.append("後ろの %d 個の番号を詰める" % later)
-        return "注 %d を消す" % n + ("（%s）" % "、".join(told) if told else "")
+            return True
+        return False

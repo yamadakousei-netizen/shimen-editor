@@ -1,28 +1,49 @@
 // ブラウザ版のつなぎ。ファイルはこの端末の中だけで扱い、外へ送らない（index.html の CSP でも外への通信を止めている）。
 window.WEB=(()=>{
 const base=new URL('./',location.href).href,imgs=new Map();
-let py=null,api=null,pdfjs=null,dir=null,timer=null,canFolder='showDirectoryPicker' in window;
+let pdfjs=null,dir=null,timer=null,canFolder='showDirectoryPicker' in window;
 // ---- この端末のブラウザの中の置き場（控えと、保存先のフォルダ）
 const db=new Promise((ok,ng)=>{const r=indexedDB.open('shimen',1);r.onupgradeneeded=()=>{r.result.createObjectStore('draft',{keyPath:'name'});r.result.createObjectStore('set')};r.onsuccess=()=>ok(r.result);r.onerror=()=>ng(r.error)});
 const tx=async(s,m,f)=>{const d=await db;return new Promise((ok,ng)=>{const t=d.transaction(s,m),q=f(t.objectStore(s));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>ng(t.error)})};
-const get=async f=>new Uint8Array(await(await fetch(base+f)).arrayBuffer());
+// ---- 計算（Python）。画面が固まらないように裏側（Worker）で動かす。裏側が使えないブラウザでは、画面の側で動かす
+function engine(base){
+  let py=null,api=null;const get=async f=>new Uint8Array(await(await fetch(base+f)).arrayBuffer());
+  return{
+    async init(){
+      const{loadPyodide}=await import(base+'py/pyodide.mjs');
+      py=await loadPyodide({indexURL:base+'py/'});
+      await py.loadPackage(['lxml','fonttools','pillow']);
+      py.FS.mkdirTree('/w');
+      const L=await(await fetch(base+'app/list.json')).json();
+      await Promise.all([...L.py.map(f=>get('app/'+f).then(b=>py.FS.writeFile('/w/'+f,b))),get('py/'+L.pypdf).then(b=>py.FS.writeFile('/w/'+L.pypdf,b)),
+        get('font/SourceHanSerifJP-Regular.otf').then(b=>py.FS.writeFile('/w/min.otf',b)),get('font/SourceHanSansJP-Regular.otf').then(b=>py.FS.writeFile('/w/go.otf',b))]);
+      py.runPython(`import sys\nsys.path[:0]=["/w","/w/${L.pypdf}"]\nimport web_api`);
+      api=py.pyimport('web_api')},
+    run:(c,a)=>JSON.parse(api.call(c,JSON.stringify(a||{}))),
+    write:(f,b)=>{py.FS.writeFile(f,b)},
+    read:f=>py.FS.readFile(f),
+    photo:k=>{const p=api.photo(k),r=p.toJs().slice();p.destroy();return r},
+    outside:()=>fetch('https://example.com/').then(()=>'出た',()=>'止まった')};
+}
+// 裏側は blob から作る：こうすると、この頁の「外へ通信しない」設定（CSP）が裏側にも引き継がれる
+const src=`const E=(${engine.toString()})(${JSON.stringify(base)});onmessage=async m=>{const[id,f,a]=m.data;try{const r=await E[f](...a);postMessage([id,r],r instanceof Uint8Array?[r.buffer]:[])}catch(e){postMessage([id,null,String(e&&e.message||e)])}}`;
+let side=null;const E={};
+function worker(){
+  const w=new Worker(URL.createObjectURL(new Blob([src],{type:'text/javascript'})),{type:'module'}),jobs=new Map();let n=0;
+  w.onmessage=m=>{const[id,r,e]=m.data,j=jobs.get(id);jobs.delete(id);e?j[1](new Error(e)):j[0](r)};
+  const die=e=>{const x=new Error('計算の裏側が止まりました。頁を読み込み直し、「控えから続ける」で開いてください'+(e&&e.message?'（'+e.message+'）':''));jobs.forEach(j=>j[1](x));jobs.clear()};w.onerror=die;w.onmessageerror=die;
+  return(f,...a)=>new Promise((ok,ng)=>{jobs.set(++n,[ok,ng]);w.postMessage([n,f,a])});
+}
 const ready=(async()=>{
-  const {loadPyodide}=await import(base+'py/pyodide.mjs');
-  py=await loadPyodide({indexURL:base+'py/'});
-  await py.loadPackage(['lxml','fonttools','pillow']);
-  py.FS.mkdirTree('/w');
-  const L=await(await fetch(base+'app/list.json')).json();
-  await Promise.all([...L.py.map(f=>get('app/'+f).then(b=>py.FS.writeFile('/w/'+f,b))),get('py/'+L.pypdf).then(b=>py.FS.writeFile('/w/'+L.pypdf,b)),
-    get('font/SourceHanSerifJP-Regular.otf').then(b=>py.FS.writeFile('/w/min.otf',b)),get('font/SourceHanSansJP-Regular.otf').then(b=>py.FS.writeFile('/w/go.otf',b))]);
-  py.runPython(`import sys\nsys.path[:0]=["/w","/w/${L.pypdf}"]\nimport web_api`);
-  api=py.pyimport('web_api');
+  try{const w=worker();await w('init');side=true;for(const f of['run','write','read','photo','outside'])E[f]=(...a)=>w(f,...a)}
+  catch(e){console.warn('裏側で動かせないので、画面の側で動かす',e);side=false;const x=engine(base);await x.init();for(const f of['run','write','read','photo','outside'])E[f]=async(...a)=>x[f](...a)}
   pdfjs=await import(base+'pdfjs/pdf.min.mjs');pdfjs.GlobalWorkerOptions.workerSrc=base+'pdfjs/pdf.worker.min.mjs';
   dir=await tx('set','readonly',s=>s.get('dir')).catch(()=>null);
 })();
-const run=(c,a={})=>JSON.parse(api.call(c,JSON.stringify(a)));
+const run=(c,a={})=>E.run(c,a);
 // ---- 写真：埋め込み PDF などを絵にする
 async function paint(k){
-  const p=api.photo(k),raw=p.toJs();p.destroy();
+  const raw=await E.photo(k);
   let b;
   if(new TextDecoder('latin1').decode(raw.subarray(0,1024)).includes('%PDF')){
     const d=await pdfjs.getDocument({data:raw.slice(),isEvalSupported:false}).promise,g=await d.getPage(1),v=g.getViewport({scale:200/72});
@@ -56,17 +77,17 @@ async function put(name,data,type){
   return`ダウンロードの ${name}`;
 }
 async function save(){
-  const r=run('save');if(r.error)return r;
+  const r=await run('save');if(r.error)return r;
   const n=clean(r.name)+'_'+stamp();
-  r.saved=await put(n+'.idml',py.FS.readFile('/w/save.idml'),'application/vnd.adobe.indesign-idml-package');
+  r.saved=await put(n+'.idml',await E.read('/w/save.idml'),'application/vnd.adobe.indesign-idml-package');
   await put(n+'_直しの記録.json',JSON.stringify(r.records,null,1),'application/json');
   await draft();return photos(r);
 }
 // 自動の控え：直しが止まって2秒後に、この端末のブラウザの中へ。新しい5件まで
 async function draft(){
   clearTimeout(timer);timer=null;
-  const r=run('draft');if(r.error)return;
-  await tx('draft','readwrite',s=>s.put({name:r.name,time:Date.now(),data:py.FS.readFile('/w/draft.idml'),log:r.records}));
+  const r=await run('draft');if(r.error)return;const data=await E.read('/w/draft.idml');
+  await tx('draft','readwrite',s=>s.put({name:r.name,time:Date.now(),data,log:r.records}));
   const old=(await drafts()).slice(5);if(old.length)await tx('draft','readwrite',s=>{old.forEach(x=>s.delete(x.name))});
 }
 const later=()=>{clearTimeout(timer);timer=setTimeout(()=>draft().catch(e=>{console.warn(e);say('自動の控えを取れません。こまめに保存してください',true)}),2000)};
@@ -78,7 +99,7 @@ function printHtml(r,title,turn=0){          // turn は今見ている向き（
   return`<!doctype html><meta charset=utf-8><title>${title.replace(/[<&]/g,'')}</title><style>${css}@page{margin:0;size:${W+.5}pt ${H+.5}pt}html,body{margin:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}.s{break-after:page;zoom:1.3333333;position:relative;overflow:hidden;contain:strict;width:${W}px;height:${H}px}.s:last-child{break-after:auto}.t{position:absolute;left:0;top:0;transform-origin:0 0;transform:translate(${mv[0]}px,${mv[1]}px) rotate(${turn}deg)}</style>`+r.pages.map(p=>`<div class=s><div class=t>${p}</div></div>`).join('');
 }
 async function pdf(turn){
-  const r=await photos(run('view')),name=clean(r.name)+'_'+stamp()+'_見本',f=document.createElement('iframe');
+  const r=await photos(await run('view')),name=clean(r.name)+'_'+stamp()+'_見本',f=document.createElement('iframe');
   document.getElementById('printer')?.remove();f.id='printer';f.style.cssText='position:fixed;left:-9999px;width:800px;height:800px;border:0';
   const loaded=new Promise(ok=>f.onload=ok);f.srcdoc=printHtml(r,name,turn);document.body.append(f);await loaded;
   const d=f.contentDocument;await d.fonts.ready;await Promise.all([...d.images].map(i=>i.decode().catch(()=>{})));
@@ -87,17 +108,17 @@ async function pdf(turn){
 }
 async function call(c,a={},raw){
   await ready;
-  if(c=='upload'){py.FS.writeFile('/w/in.idml',new Uint8Array(await a.arrayBuffer()));return photos(run('open',{name:raw}))}
-  if(c=='open'){const x=await tx('draft','readonly',s=>s.get(a.path));if(!x)return{error:'控えがありません'};py.FS.writeFile('/w/in.idml',x.data);return photos(run('open',{name:x.name,log:x.log}))}
-  if(c=='forget'){await tx('draft','readwrite',s=>s.clear());return listed(run('view'))}
-  if(c=='folder'){dir=a.off?null:await window.showDirectoryPicker({mode:'readwrite',id:'shimen'});await tx('set','readwrite',s=>dir?s.put(dir,'dir'):s.delete('dir')).catch(()=>{});const r=run('view');return r.open?photos(r):listed(r)}
+  if(c=='upload'){await E.write('/w/in.idml',new Uint8Array(await a.arrayBuffer()));return photos(await run('open',{name:raw}))}
+  if(c=='open'){const x=await tx('draft','readonly',s=>s.get(a.path));if(!x)return{error:'控えがありません'};await E.write('/w/in.idml',x.data);return photos(await run('open',{name:x.name,log:x.log}))}
+  if(c=='forget'){await tx('draft','readwrite',s=>s.clear());return listed(await run('view'))}
+  if(c=='folder'){dir=a.off?null:await window.showDirectoryPicker({mode:'readwrite',id:'shimen'});await tx('set','readwrite',s=>dir?s.put(dir,'dir'):s.delete('dir')).catch(()=>{});const r=await run('view');return r.open?photos(r):listed(r)}
   if(c=='save')return save();
   if(c=='pdf')return pdf(a.turn||0);
   if(c=='close'){if(timer)await draft();for(const u of imgs.values())URL.revokeObjectURL(u);imgs.clear()}
-  const r=run(c,a);
+  const r=await run(c,a);
   if(['op','undo','redo','plan_do'].includes(c)&&!r.error)later();
   return r.open===false?listed(r):photos(r);
 }
 if('serviceWorker'in navigator)navigator.serviceWorker.register(base+'sw.js').catch(e=>console.warn(e));
-return{call,ready,canFolder,folder:()=>dir&&dir.name,printHtml,photos,run};
+return{call,ready,canFolder,side:()=>side,outside:()=>E.outside(),folder:()=>dir&&dir.name,printHtml,photos,run};
 })();

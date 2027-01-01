@@ -32,8 +32,11 @@ class Danraku:
     def op_para_text(self, sid, para, text):
         """段落の文字を直す。変えない字の書式・ルビ・注は残る。改行を入れると、そこで段落を分ける。"""
         st, ps, para = self._para(sid, para)
-        text = text.replace("\r", "").replace("\t", "")
-        old, flat = ps[para].text, text.replace("\n", "")
+        text = text.replace("\r", "")
+        old = ps[para].text
+        if "\t" not in old:
+            text = text.replace("\t", "")
+        flat = text.replace("\n", "")
         base = sum(len(p.atoms) for p in ps[:para])
         if old.count(OBJ) != flat.count(OBJ):
             raise IdmlError("注や表の印（%s）は、ここでは足したり消したりできない" % OBJ)
@@ -48,7 +51,7 @@ class Danraku:
         cut = [k - i for i, k in enumerate(k for k, x in enumerate(text) if x == "\n")]
         for k in reversed(cut):
             if base + k < len(st.atoms()):
-                st.split_paragraph(base + k)
+                self._br_at(st, base + k)
             else:
                 st.insert_paragraph(para + 1, "", ps[para].style)
         return "段落「%s」を直す%s" % (_short(flat or old), "（%d つに分ける）" % (len(cut) + 1) if cut else "")
@@ -67,8 +70,8 @@ class Danraku:
         k = 0 if not ps else int(para) + (0 if before else 1)
         sty = style or (ps[int(para)].style if ps else self._usual_style())
         like = [] if style or not ps else self._runs_like(st, int(para), "")      # となりの段落の、直接の書式も合わせる
-        for i, x in enumerate(lines):
-            st.insert_paragraph(k + i, [(x, like[0][1])] if like else x, sty)
+        for x in reversed(lines):                              # 後ろから入れる（空の行が末尾に来ても数がずれない）
+            st.insert_paragraph(k, [(x, like[0][1])] if like else x, sty)
         self._want_par(sid, k)
         return "段落「%s」を足す" % _short(lines[0]) + ("（%d 段落）" % len(lines) if len(lines) > 1 else "")
 
@@ -140,11 +143,11 @@ class Danraku:
         return used.most_common(1)[0][0] if used else "$ID/NormalParagraphStyle"
 
     # ------------------------------------------------ 文字の枠
-    def op_text_box(self, page, rect, text, size=None, style=None):
-        """頁の上に、新しい文字の枠を置く。組みの向きは、頁にある本文の枠に合わせる。改行ごとに1段落。"""
+    def op_text_box(self, page, rect, text, size=None, style=None, blank=False):
+        """頁の上に、新しい文字の枠を置く。組みの向きは、頁にある本文の枠に合わせる。改行ごとに1段落。blank なら空でもよい。"""
         n, sp, px, py = self._page(page)
         lines = text.replace("\r", "").replace("\t", "").split("\n")
-        if not "".join(lines).strip():
+        if not blank and not "".join(lines).strip():
             raise IdmlError("文字がない")
         src = self._frame_like(int(page))
         st0 = self.d.story(src.get("ParentStory"))
@@ -196,7 +199,7 @@ class Danraku:
         if self.over.get(sid):
             raise IdmlError("枠が小さくて、文字が入りきらない。もう少し大きくなぞる")
         self.want_ids.append(e.get("Self"))
-        return "文字の枠「%s」を足す" % _short(lines[0])
+        return "文字の枠「%s」を足す" % (_short(lines[0]) or "空")
 
     def _frame_like(self, page):
         """手本にする文字の枠：同じ頁の、つながっていない枠を先に。"""

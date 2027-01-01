@@ -36,12 +36,19 @@ def do(cmd, a):
             raise IdmlError("ファイルを開いていない")
         d.grow = bool(a.get("grow"))
         if cmd == "op":
-            d.run(a["op"], **a.get("args", {}))
+            args = a.get("args", {})
+            if a["op"] == "story.write":                 # 保存した後の続きは、まとめない（保存していない印が出るように）
+                args["merge"] = bool(args.get("merge")) and len(d.undo_) != S["saved"]
+            d.run(a["op"], **args)
+            if a["op"] == "story.write":
+                return dict(view(), story=d.story_view(args["sid"]))
         elif cmd == "copy":
             d.copy(a.get("words", ()), a.get("ids", ()))
         elif cmd == "find":                              # 誌面を変えない命令は、結果だけを返す
             h, cell = d.find(a["q"])
             return dict(hits=h, cell=cell)
+        elif cmd == "story":
+            return d.story_view(a["sid"])
         elif cmd == "hint":
             return d.note_hint(**a)
         elif cmd == "check":

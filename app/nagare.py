@@ -4,7 +4,7 @@ import copy
 
 from idml_core import IdmlError
 
-GROW = ("para.", "note.", "text.")                          # あふれたときに頁を足してよい操作
+GROW = ("para.", "note.", "text.", "story.")                          # あふれたときに頁を足してよい操作
 MAX_GROW = 20
 
 
@@ -12,11 +12,11 @@ class Nagare:
     def _can_grow(self, sid):
         """本文があふれたとき、頁を足してよい本文か（つながった枠か、頁いっぱいの枠）。"""
         f = self.frames.get(sid)
-        if not f or not f["flow"] or any(it["tag"] != "TextFrame" or it["el"].getparent().tag != "Spread" for _, it in f["items"]):
+        if not f or not f["items"] or any(it["tag"] != "TextFrame" or it["el"].getparent().tag != "Spread" for _, it in f["items"]):
             return False
         n, it = f["items"][-1]
         p = self.doc.pages[n]
-        return len(f["items"]) > 1 or it["w"] * it["h"] > .4 * p["w"] * p["h"]
+        return len(f["items"]) > 1 or f["flow"] and it["w"] * it["h"] > .4 * p["w"] * p["h"] or it["w"] * it["h"] > .5 * p["w"] * p["h"]
 
     def _grow(self, op_name, over):
         """あふれが増えた本文に、無くなるまで頁を足す。足した頁の数を返す。"""

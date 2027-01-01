@@ -17,6 +17,7 @@ import kumi
 import shashin
 from idml_core import Idml, IdmlError, _fix_tails, _remove, _set_props, _sib_indent
 from idml_yomu import Doc
+from bunshou import Bunshou
 from chuuki import Chuuki, extras
 from danraku import Danraku
 from matome import Matome
@@ -38,7 +39,7 @@ def koz_on(on):
     return bool(k)
 
 
-class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare):
+class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou):
     def __init__(self, path):
         self.d = Idml(path)
         self.path = path
@@ -79,13 +80,17 @@ class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare):
             grown = self._grow(op_name, over)
             if grown:
                 msg += "　＋ 本文がつながる頁を %d 頁足す" % grown
-            if any(v > over.get(k, 0) for k, v in self.over.items() if k in over):
+            if op_name != "story.write" and any(v > over.get(k, 0) for k, v in self.over.items() if k in over):
                 raise IdmlError("本文が枠からあふれる")
             self.picked = self._pick_again()
         except Exception:
             self._load(before)
             raise
-        self.undo_.append(before)
+        last = self.log[-1] if self.log else None
+        if a.get("merge") and last and last["op"] == op_name and last["args"].get("sid") == a.get("sid") and self.undo_ and not self.redo_:
+            self.log.pop()                                     # 続けて打った分は、1つの直しにまとめる
+        else:
+            self.undo_.append(before)
         del self.undo_[:-MAX_UNDO]
         self.redo_.clear()
         keep = {k: v for k, v in a.items() if k != "data"}
@@ -155,7 +160,8 @@ class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare):
                     a.kind in ("char", "br") for a in core[k].atoms)
                 c = dict(para=k, line=ls[0] if ls else None, lines=ls, base=base, ok=ok, words=[], attr=p["attr"],
                          br=p.get("br", p["attr"]), chars=p["chars"], text=core[k].text if k < len(core) else "",
-                         style=core[k].style if k < len(core) else None, ex=extras(core[k]) if k < len(core) else ([], []))
+                         style=core[k].style if k < len(core) else None, ex=extras(core[k]) if k < len(core) else ([], []),
+                         obj=[(a.kind, a.node.get("Self")) for a in core[k].atoms if a.ch == "\ufffc"] if k < len(core) else [])
                 c["size"] = ls[0]["size"] if ls else c["br"].get("PointSize", 12)
                 its = ls[0]["its"] if ls else []
                 c["lead"] = max((t.lead for t in its), default=kumi.lead_of(c["br"]))
@@ -170,7 +176,7 @@ class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare):
                 for c in cs:
                     c.update(ok=False, words=[])
             self.cols[sid] = cs
-            self.frames[sid] = dict(F=F, vert=vert, items=fr, flow=flow)
+            self.frames[sid] = dict(F=F, vert=vert, items=fr, flow=flow, tail=bool(core) and core[-1].atoms[-1].kind == "br", n=len(core))
             self._memo[sid] = (key, cs, ov, self.frames[sid])
 
     @staticmethod

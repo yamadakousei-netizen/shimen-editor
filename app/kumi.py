@@ -105,6 +105,7 @@ def can(its,j):
     if a.ch==b.ch and a.ch in '…‥─―—': return False
     if a.rid is not None and a.rid==b.rid and a.ruby and a.cls!='E' and a.a.get('RubyType')=='GroupRuby': return False
     return True
+_PL={}   # 1行の字の位置の控え
 _BR={}   # 行分けの控え（同じ字・同じ書式・同じ行の長さなら、計算し直さない）
 def breaks(its,L,indent,hang,fit=True):
     n=len(its)
@@ -202,7 +203,7 @@ def compose(paras,frames,vertical,fit=True,lock=None,grid=None):
             if f<len(frames) and y+sz>frames[f][2]+.01: nextf()
             if f<len(frames): lines.append(dict(f=f,y=y,size=sz,its=[],pos=[],para=pn)); 
             y+=lead_of(b)+a.get('SpaceAfter',0); continue
-        s=0
+        s=0; pk=None
         while s<len(its):
             if f>=len(frames): over+=len(its)-s; lines.append(dict(f=None,para=pn,its=its[s:],pos=[],y=0,size=0)); break
             Lx=frames[f][1]-li-ri; ff=f
@@ -243,7 +244,11 @@ def compose(paras,frames,vertical,fit=True,lock=None,grid=None):
                     if f>=len(frames) or abs(frames[f][1]-frames[ff][1])>.01: s=i; done=True; break
                 ind=fi if i==0 else 0; last=j==len(its) or its[j].cls=='T'
                 jj='J' if ju=='F' else ('L' if last and ju=='J' and j==len(its) else ju)
-                pos=place(its,i,j,Lx-ind,h,jj,li+ind)
+                if pk is None: pk=[(t.cls,t.ch,t.w,t.size,t.sc,t.tr) for t in its]
+                kk=(round(Lx-ind,4),h,jj,round(li+ind,4),tuple(pk[i:j])); pos=_PL.pop(kk,None)
+                if pos is None: pos=place(its,i,j,Lx-ind,h,jj,li+ind)
+                _PL[kk]=pos
+                if len(_PL)>12000: del _PL[next(iter(_PL))]
                 lines.append(dict(f=f,y=y,size=sz,its=q,pos=pos,para=pn,first=i==0))
                 y+=max(t.lead for t in q); first=False
                 if grid: import math; gk+=max(1,math.ceil(max(t.lead for t in q)/gp-.01))
