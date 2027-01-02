@@ -82,6 +82,8 @@ class Peiji:
                 else:
                     raise IdmlError("頁の組みかえで扱えない部品がある（%s）" % e.tag)
                 mine[min(k, len(mine) - 1)]["items"].append(e)
+            for q in mine:
+                q["from"] = [v["org"] for v in mine]
             for i, q in enumerate(mine):
                 side = 0 if not facing or (len(mine) == 2 and i == 0) or (len(mine) == 1 and sp.get("BindingLocation") == "1") else 1
                 q["side"] = side
@@ -166,6 +168,7 @@ class Peiji:
             _remove(e)
             self.d.remove_part(n)
         for g, n, sp in todo:
+            self._move_guides(b, [pages[k] for k in g], [nums[k] for k in g])
             for k in g:
                 sp.append(pages[k]["el"])
             for j, k in enumerate(g):
@@ -203,6 +206,27 @@ class Peiji:
             s.set("PageStart", pages[k]["el"].get("Self"))
             k += length
         self.d.touch("designmap.xml")
+
+    def _move_guides(self, b, ps, nums):
+        """頁の中のガイドの位置を、新しい見開きの原点から測り直す。"""
+        from gaido import origin
+        new = []
+        for p, v in zip(ps, nums):
+            tf = b["ref"].get(v % 2 if b["facing"] else 0)
+            if tf is None:
+                return                                          # このあとで、手本がないと止まる
+            y0, x0 = [float(q) for q in p["el"].get("GeometricBounds").split()[:2]]
+            new.append((mat(tf)[4] + x0, mat(tf)[5] + y0))
+        form = lambda L: [dict(x=x, y=y) for x, y in L]
+        for k, p in enumerate(ps):
+            was = p["from"].index(p["org"])
+            for e in p["el"].findall("Guide") + [e for e in p["items"] if e.tag == "Guide"]:
+                h = e.get("Orientation") == "Horizontal"
+                i = 1 if h else 0
+                at = origin(self._ruler(), form(p["from"]), was, h) + float(e.get("Location") or 0) - p["org"][i]
+                e.set("Location", _num(new[k][i] + at - origin(self._ruler(), form(new), k, h)))
+                if e.get("PageIndex") in ("-1", "1") and e.getparent() is not None and e.getparent().tag == "Page":
+                    e.set("PageIndex", "-1" if new[k][0] < -.5 else "1")
 
     def _new_spread(self, b):
         name, old = b["parts"][-1]

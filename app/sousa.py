@@ -20,6 +20,7 @@ from idml_yomu import Doc
 from bunshou import Bunshou
 from chuuki import Chuuki, extras
 from danraku import Danraku
+from gaido import Gaido
 from matome import Matome
 from nagare import Nagare
 from peiji import Peiji, _n
@@ -42,7 +43,9 @@ def koz_on(on):
 
 NOT_HEAD = ("RightAlign", "CenterAlign", "RightJustified", "CenterJustified", "ToBindingSide", "AwayFromBindingSide")
 
-class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou, Sutairu, Torikomi):
+class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou, Sutairu, Torikomi, Gaido):
+    gpick = None                                               # 置いた・動かした線の印
+
     def __init__(self, path):
         self.d = Idml(path)
         self.path = path

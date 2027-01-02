@@ -140,6 +140,15 @@ class Matome:
         self.want_ids += ids
         return "%d 個を一緒に動かす" % (len(moved) + len(ids) + len(extra) + len(with_frame))
 
+    def _goer(self, ids):
+        """枠を動かす道具。文字の枠には、中の語の囲み・網も付いて行く。"""
+        box = {i: [x for x in self._carried(self._inside(i)) if x not in ids] for i in ids if self._is_text(i)}
+
+        def go(i, dx, dy):
+            for x in [i] + box.get(i, []):
+                self.d.move_item(x, dx, dy)
+        return go
+
     def _on_page(self, ids):
         """動かした枠が頁の外へ出て、画面から消えてしまわないか。"""
         was = [i for i in ids if i in self._rects()]
@@ -206,11 +215,7 @@ class Matome:
             raise IdmlError("この枠は、そろえられない")
         if how in ("w", "h") and any(R[i][2] == "text" for i in ids):
             raise IdmlError("文字の枠の大きさは、そろえられない")
-        box = {i: [x for x in self._carried(self._inside(i)) if x not in ids] for i in ids if R[i][2] == "text"}      # 文字の枠には、中の語の囲み・網も付いて行く
-
-        def go(i, dx, dy):
-            for x in [i] + box.get(i, []):
-                self.d.move_item(x, dx, dy)
+        go = self._goer(ids)
         if len(ids) < (3 if how in ("dx", "dy") else 2):
             raise IdmlError("%d つ以上選ぶ" % (3 if how in ("dx", "dy") else 2))
         k = R[ids[0]][1]

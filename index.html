@@ -38,6 +38,10 @@ button:focus-visible,input:focus-visible{outline:3px solid #ff9f1a}
 .p .pl{cursor:text}.p .pl:hover i{color:#0a62c4!important}.p .pl.sel i{background:#ffe08a}.p .pl u:hover{background:#0a62c433}.p .pl.sel u{background:#ffe08a}
 .hd{position:absolute;width:9px;height:9px;background:#e8590c;border:1px solid #fff;z-index:9}
 .mv{position:absolute;width:15px;height:15px;border-radius:50%;background:#e8590c;border:2px solid #fff;box-shadow:0 0 0 1px #e8590c;cursor:move;z-index:9}
+.gl{position:absolute;z-index:7;--c:#00a5c4}.gl.h{left:0;right:0;height:calc(7px*var(--z));margin-top:calc(-3.5px*var(--z));cursor:row-resize}.gl.v{top:0;bottom:0;width:calc(7px*var(--z));margin-left:calc(-3.5px*var(--z));cursor:col-resize}
+.gl::after{content:"";position:absolute;background:var(--c)}.gl.h::after{left:0;right:0;top:50%;height:calc(1px*var(--z));margin-top:calc(-.5px*var(--z))}.gl.v::after{top:0;bottom:0;left:50%;width:calc(1px*var(--z));margin-left:calc(-.5px*var(--z))}
+.q .gl.h{cursor:col-resize}.q .gl.v{cursor:row-resize}.gl.lock{pointer-events:none;opacity:.55}.gl.sel{--c:#e8590c!important}.gl.sel.h::after{height:calc(2px*var(--z));margin-top:calc(-1px*var(--z))}.gl.sel.v::after{width:calc(2px*var(--z));margin-left:calc(-1px*var(--z))}
+.mg{position:absolute;pointer-events:none;border:0 solid #c86bd0;opacity:.6}
 .ln{position:absolute;background:#e2007a;pointer-events:none;z-index:8}
 #band{position:fixed;display:none;border:1px dashed #0a62c4;background:#0a62c41f;pointer-events:none;z-index:15}
 #guide{position:absolute;border:1px dashed #e8590c;pointer-events:none;display:none;z-index:8}
@@ -74,6 +78,7 @@ body.ed #ed{display:flex;flex-direction:column;min-height:0;background:#fff;bord
 <script>
 const T='',$=q=>document.querySelector(q);
 let V=null,sels=[],zoom=1.35,turn=null,tool=null,busy=false,first=true,carry=true,keepText=true,panel=null,grow=true,cur=0,clip=null,CHK=null;
+let GV=true,MV=true,EV=false,GS=null;                         // 線を見せる、余白と段を見せる、全部の頁でそろえる、選んだ線 {id,page}
 let FIND={q:'',nw:'',hits:null,cell:0,on:new Set()};
 const E=(t,a={},...k)=>{const e=document.createElement(t);for(const[n,v]of Object.entries(a))n.startsWith('on')?e[n]=v:n in e&&n!='style'?e[n]=v:e.setAttribute(n,v);e.append(...k);return e};
 function say(t,err){const m=$('#msg');m.textContent=t;m.className=err?'err':'';m.style.display='block';clearTimeout(say.t);say.t=setTimeout(()=>m.style.display='none',err?7000:4000)}
@@ -84,17 +89,18 @@ const call=(c,a={},raw)=>line(async()=>{
   const r=await send(c,a,raw);
   if(r.error){say(r.error,true);if(V)draw();return null}
   if(c=='op'){FIND.hits=null;if(r.pick)sels=r.pick;else if(/^(put|text\.replace|page\.|clip\.|col\.|.*\.(add|delete)$)/.test(a.op)&&!/^(box|shade)\.add$/.test(a.op))sels=[]}
+  if(c=='op'&&/^guide\./.test(a.op)){if(r.gpick){GS={id:r.gpick,page:a.args.page||0};sels=[]}else GS=null}
   if(c=='src_do')FIND.hits=null;
   if(c=='undo'||c=='redo'){sels=[];FIND.hits=null}
-  if(c=='open'||c=='upload'||c=='close'){sels=[];FIND.hits=CHK=clip=STY=SFM=SRC=null;cur=0}
+  if(c=='open'||c=='upload'||c=='close'){GS=null;sels=[];FIND.hits=CHK=clip=STY=SFM=SRC=null;cur=0}
   if(panel=='style'&&/^(op|undo|redo|plan_do|src_do)$/.test(c))STY=null;
   if(ED&&(c=='open'||c=='upload'||c=='close')){clearTimeout(ED.t);ED=null;document.body.classList.remove('ed');$('#ed').replaceChildren()}
   V=r;draw();if(panel=='style'&&V.open&&!STY&&!ED)styLoad();if(r.saved)say('書き出しました\n'+r.saved);
-  if(ED&&a.op!='story.write'&&/^(op|undo|redo|plan_do)$/.test(c))edReload();return r;
+  if(ED&&/^guide\./.test(a.op))edFollow(true);else if(ED&&a.op!='story.write'&&/^(op|undo|redo|plan_do)$/.test(c))edReload();return r;   // 線は本文を変えないので、書いている所はそのまま
 });
 // 誌面を変えない問い合わせ（探す・点検）
 const ask=(c,a={})=>line(async()=>{const r=await send(c,a);if(r.error){say(r.error,true);return null}return r});
-const op=(o,args)=>call('op',{op:o,args,grow});
+const op=(o,args)=>call('op',{op:o,args:/^(guide|line)\./.test(o)?{turn,...args}:args,grow});   // ガイドの知らせは、見ている向きの言い方で
 // ---- 座標：画面 → 頁 → 枠の中
 const th=()=>turn*Math.PI/180;
 function toPage(dx,dy){const c=Math.round(Math.cos(th())),s=Math.round(Math.sin(th()));return[(c*dx+s*dy)/zoom,(-s*dx+c*dy)/zoom]}
@@ -107,7 +113,7 @@ function framePt(ev,f){const[x,y]=pagePt(ev,f.closest('.p')),m=mat(f);return toL
 function local2rect(f,x0,y0,x1,y1){const m=mat(f),q=[[x0,y0],[x1,y0],[x0,y1],[x1,y1]].map(([x,y])=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]]);
   return[Math.min(...q.map(p=>p[0])),Math.min(...q.map(p=>p[1])),Math.max(...q.map(p=>p[0])),Math.max(...q.map(p=>p[1]))]}
 const itemRect=f=>local2rect(f,0,0,+f.dataset.w,+f.dataset.h);
-function wordRect(e,k=0){const d=e.dataset,z=+d.size,x=+d.x;return local2rect(e.closest('.f'),x-z*k,+d.start-z*k,x+z*(1+k),+d.end+z*k)}
+function wordRect(e,k=0){const d=e.dataset,z=+d.size,o=e.parentElement,q=o.classList.contains('f')?[0,0]:[parseFloat(o.style.left)||0,parseFloat(o.style.top)||0],x=+d.x+q[0],y=q[1];return local2rect(e.closest('.f'),x-z*k,y+ +d.start-z*k,x+z*(1+k),y+ +d.end+z*k)}   // 枠の内側の空きも足す
 const union=R=>[0,1,2,3].map(i=>Math[i<2?'min':'max'](...R.map(r=>r[i])));
 // 見ている向きの方角が、頁の座標ではどの辺・どの軸か
 const side4=(x,y)=>{const[a,b]=toPage(x*zoom,y*zoom);return Math.abs(a)>Math.abs(b)?(a>0?'right':'left'):b>0?'bottom':'top'};
@@ -126,7 +132,7 @@ function draw(){
   for(const[k,t]of TOOLS)B(t,()=>{tool=tool==k?null:k;draw();if(tool)say(tool=='text'?'足したい所を押してください。何もない所に新しい枠を作るときは、斜めになぞります':'頁の上で、置きたい範囲を斜めになぞってください')},{className:tool==k?'on':''});
   B('囲みも一緒に動く',()=>{carry=!carry;draw()},{className:carry?'on':'',ariaPressed:carry,title:'語や行を動かすとき、その語を囲む囲み・網も一緒に動かします。押すと切りかわります'});
   B('写す',copy,{disabled:!canCopy(),title:'Ctrl+C'});B('貼る',paste,{disabled:!V.clip,title:'Ctrl+V　最後に触った頁に貼ります'});
-  for(const[k,t]of[['style','スタイル'],['find','探す・置きかえる'],['check','点検']])B(t,async()=>{if(ED){await edClose();if(ED)return}panel=panel==k?null:k;side();draw();if(panel=='check')check();if(panel=='style')styLoad();if(panel=='find')$('#fq')?.focus()},{className:panel==k?'on':'',title:{find:'Ctrl+F',check:'入稿の前に、気になる所を一覧にします',style:'段落スタイル・文字スタイルを登録する・直す'}[k]});
+  for(const[k,t]of[['guide','ガイド'],['style','スタイル'],['find','探す・置きかえる'],['check','点検']])B(t,async()=>{if(ED){await edClose();if(ED)return}panel=panel==k?null:k;side();draw();if(panel=='check')check();if(panel=='style')styLoad();if(panel=='find')$('#fq')?.focus()},{className:panel==k?'on':'',title:{guide:'そろえるための線を置く（印刷には出ません）',find:'Ctrl+F',check:'入稿の前に、気になる所を一覧にします',style:'段落スタイル・文字スタイルを登録する・直す'}[k]});
   B(V.koz?'書体：ゴシックで見る':'書体：指定どおり',()=>call('font',{koz:!V.koz}),{title:'見え方だけの切りかえ。ファイルの書体は変わりません'});
   B('IDML に保存',()=>edDo(()=>call('save')));B(window.WEB?'PDF にする':'見本 PDF',()=>{say(window.WEB?'印刷の画面が出たら、送信先で「PDF に保存」を選んでください':'作っています…');edDo(()=>call('pdf',{turn}))},{title:'今見ている向きで作ります'});
   if(window.WEB&&WEB.canFolder)B(WEB.folder()?'保存先：'+WEB.folder():'保存先を決める',()=>call('folder'),{title:'決めないと、ダウンロードのフォルダに入ります'});
@@ -135,11 +141,11 @@ function draw(){
   if(turn===null){const x=document.createElement('div');x.innerHTML=V.pages.join('');const f=[...x.querySelectorAll('.f[data-kind=text]')].filter(f=>!f.classList.contains('master')).sort((a,b)=>b.dataset.w*b.dataset.h-a.dataset.w*a.dataset.h)[0];
     const q=f?mat(f):[1,0];turn=Math.abs(q[1])<.5?(q[0]<0?180:0):q[1]<0?90:270}
   const N=V.pages.length;cur=Math.min(cur,N-1);
-  const key=(h,n)=>[h,n,N,zoom,turn,V.size[n]].join('|'),had=ED?new Map([...m.children].filter(e=>e.key).map(e=>[e.key,e])):new Map();   // 書いている間は、変わった頁だけを描き直す
+  const key=(h,n)=>[h,n,N,zoom,turn,V.size[n],GV&&JSON.stringify(V.guides[n]),MV&&JSON.stringify(V.margins[n])].join('|'),had=ED?new Map([...m.children].filter(e=>e.key).map(e=>[e.key,e])):new Map();   // 書いている間は、変わった頁だけを描き直す
   m.replaceChildren(...V.pages.map((h,n)=>{
     const was=had.get(key(h,n));if(was)return was;
     const[w,H,nm]=V.size[n],r=turn%180?[H,w]:[w,H];
-    const t=E('div',{className:'turn'});t.innerHTML=h;
+    const t=E('div',{className:'turn'+(turn%180?' q':'')});t.innerHTML=h;t.style.setProperty('--z',1/zoom);gDraw(t.querySelector('.p'),n);
     const mv={0:[0,0],90:[H,0],180:[w,H],270:[0,w]}[turn];
     t.style.transform=`translate(${mv[0]*zoom}px,${mv[1]*zoom}px) rotate(${turn}deg) scale(${zoom})`;
     const s=E('div',{className:'sheet'},t);s.style.cssText=`width:${r[0]*zoom}px;height:${r[1]*zoom}px;overflow:hidden`;
@@ -159,7 +165,7 @@ const selOf=e=>e.classList.contains('pl')?{par:true,sid:e.dataset.sid,para:+e.da
 const words=()=>sels.filter(s=>!s.id&&!s.par).map(s=>[s.sid,s.para,s.word]),ids=()=>sels.filter(s=>s.id).map(s=>s.id);
 function mark(){
   document.querySelectorAll('.sel').forEach(e=>e.classList.remove('sel','key'));document.querySelectorAll('.hd,.mv').forEach(e=>e.remove());
-  sels=sels.filter(nodeOf);if(!sels.length)return;
+  sels=sels.filter(nodeOf);if(sels.length)GS=null;if(GS){if(gOf(GS))document.querySelector(`.p[data-page="${GS.page}"] .gl[data-id="${GS.id}"]`)?.classList.add('sel');else GS=null}if(!sels.length)return;
   sels.forEach((s,i)=>(s.par?parts(s):[nodeOf(s)]).forEach(e=>e.classList.add('sel',...(i||sels.length<2?[]:['key']))));
   const e=nodeOf(sels[0]);cur=+e.closest('.p').dataset.page;
   if(sels.length==1&&sels[0].id){for(const[x,y]of[[0,0],[1,0],[0,1],[1,1]]){const h=E('div',{className:'hd'});h.style.left=x*e.dataset.w-4.5+'px';h.style.top=y*e.dataset.h-4.5+'px';h.dataset.x=x;h.dataset.y=y;e.append(h)}
@@ -221,9 +227,9 @@ async function edSync(){                                     // 誌面へ反映�
 async function edFlush(){for(let n=0;n<4;n++){if(!ED)return true;if(ED.comp){edt().blur();ED.comp=false}if(!await edSync())return false;if(!ED||edKey(edRead())==ED.last)return true}return true}
 const edDo=async f=>{if(ED&&!await edFlush())return;return f()};
 async function edReload(){const me=ED,pos=edPos();const r=await ask('story',{sid:me.sid});if(ED!=me)return;if(!r){edShut();return}if(edKey(edRead())==me.last)edDraw(r,pos);edNames();edFollow()}
-function edFollow(){                                         // 書いている段落を誌面の上で示す
+function edFollow(stay){                                         // 書いている段落を誌面の上で示す
   document.querySelectorAll('.here').forEach(e=>e.classList.remove('here'));const{k}=edPos(),q=`[data-sid="${ED.sid}"][data-para="${k}"]`,L=[...document.querySelectorAll('.pl'+q+',.w'+q)];
-  L.forEach(e=>e.classList.add('here'));const i=L[0]?.querySelector('i,u');if(i){const r=i.getBoundingClientRect(),m=$('#main').getBoundingClientRect();if(r.top<m.top||r.bottom>m.bottom||r.left<m.left||r.right>m.right)i.scrollIntoView({block:'center',inline:'center'})}
+  L.forEach(e=>e.classList.add('here'));const i=L[0]?.querySelector('i,u');if(i&&!stay){const r=i.getBoundingClientRect(),m=$('#main').getBoundingClientRect();if(r.top<m.top||r.bottom>m.bottom||r.left<m.left||r.right>m.right)i.scrollIntoView({block:'center',inline:'center'})}
   const s=$('#eds'),p=edt().children[k];if(s&&p)s.value=p.dataset.s}
 function edShut(){if(ED)clearTimeout(ED.t);ED=null;document.body.classList.remove('ed');$('#ed').replaceChildren();draw()}
 async function edClose(){if(!await edFlush()&&!confirm('誌面に反映できていない文があります。捨てて閉じますか'))return;edShut()}
@@ -304,6 +310,7 @@ const num=(l,v,f,st=.5)=>E('label',{},l,E('input',{type:'number',step:st,value:v
 function side(){
   const s=$('#side'),top=s.scrollTop;s.replaceChildren();
   if(panel=='find')findBox(s);if(panel=='check')checkBox(s);if(panel=='style'){styBox(s);if(SFM)return}
+  if(panel=='guide')guideBox(s);if(GS)guideSel(s);
   if(sels.length>1)many(s);
   else if(sels.length&&sels[0].par)para(s);
   else if(sels.length&&!sels[0].id){
@@ -328,7 +335,8 @@ function side(){
     if(k=='text')s.append(Hint('枠の上の丸をつかむか矢印キーで、枠ごと動きます。角の四角で大きさが変わります。何もない所を2回押すと、そこに文字を置けます。'),
       E('label',{className:'chk'},E('input',{type:'checkbox',checked:keepText,onchange:x=>keepText=x.target.checked}),'枠の大きさを変えても、文字を今の場所に残す'));
     s.append(Row(...(k=='text'?[Bt('文章を書く',()=>edOpen(e.dataset.story))]:[]),Bt(k=='text'?'枠を中の文字ごと消す':'消す',()=>op('item.delete',{id}))));
-  }else if(!panel)s.append(H3('使い方'),Hint('文字を足す：上の「文字を足す」を押してから、足したい所を押します。何もない所を2回押しても足せます。'),Hint('語・写真・囲みを押して選び、なぞって動かします。語を2回押すと文字を直せます。'),Hint('文章を書く：上の「文章を書く」を押すと、本文を広い欄で続けて書けます。段落を2回押しても開きます。'),Hint('折り返して流れる本文は、段落を押すと右の欄で直せます。'),Hint('スタイル：上の「スタイル」を押すと、登録と直しができます。'),Hint('いくつも選ぶ：Shift を押しながら押すか、何もない所（流れる本文では字の上からでもよい）からなぞって囲みます。まとめて動かす・スタイルを付けることができます。'));
+  }else if(!panel)s.append(H3('使い方'),Hint('文字を足す：上の「文字を足す」を押してから、足したい所を押します。何もない所を2回押しても足せます。'),Hint('語・写真・囲みを押して選び、なぞって動かします。語を2回押すと文字を直せます。'),Hint('文章を書く：上の「文章を書く」を押すと、本文を広い欄で続けて書けます。段落を2回押しても開きます。'),Hint('折り返して流れる本文は、段落を押すと右の欄で直せます。'),Hint('スタイル：上の「スタイル」を押すと、登録と直しができます。'),Hint('そろえる線：上の「ガイド」を押すと、横・縦の線を置けます。写真・枠・語を近づけると、線にそろいます。'),Hint('いくつも選ぶ：Shift を押しながら押すか、何もない所（流れる本文では字の上からでもよい）からなぞって囲みます。まとめて動かす・スタイルを付けることができます。'));
+  if(sels.length&&canCopy())toLine(s);
   if(V.over)s.append(E('p',{style:'color:#a61e1e;font-weight:bold'},`枠からあふれた字が ${V.over} 字ある見込みです`));
   if(V.readonly)s.append(Hint(`流れる本文が ${V.readonly} 段落あります。押すと段落ごとに直せます。折り返しの位置は見込みで、本番は InDesign が決めます。`));
   s.append(H3('直しの案（Claude などが作った JSON）'),Row(Bt('案を読み込む',()=>pickFile('.json',async f=>{try{call('plan',{plan:JSON.parse(await f.text())})}catch(e){say('案のファイルを読めません',true)}}))));
@@ -501,6 +509,50 @@ function looks(s,W,P){
     Row(Bt('太字',()=>fmt({bold:true})),Bt('太字をやめる',()=>fmt({bold:false})),Bt('傍点',()=>fmt({kenten:true})),Bt('傍点をやめる',()=>fmt({kenten:false})),...(W.length?[]:[Bt('書式を外す',()=>fmt({clear:true}),{title:'段落の中の字を、段落スタイルのとおりに戻します'})])));
   if(W.length&&P.length)s.append(Hint('段落スタイルは段落に、文字スタイルと書式は語と段落の両方に付きます。'));
 }
+// ガイド：そろえるための線。axis は回す前の頁で h（横）か v（縦）。画面では、見ている向きで横・縦と言う
+const gOf=g=>V.guides[g.page]?.find(x=>x.id==g.id&&!x.lock),gFlat=a=>(a=='h')==!(turn%180),gName=a=>gFlat(a)?'横の線':'縦の線',gFrom=a=>gFlat(a)?'上から':'左から';
+const gVis=(a,at,n)=>(a=='h'?turn==90||turn==180:turn==180||turn==270)?V.size[n][a=='h'?1:0]-at:at,mm=x=>(x*25.4/72).toFixed(1);   // 見えている上か左からの距離（逆の向きも同じ式）
+function gEl(g){const e=E('div',{className:`gl ${g.axis}${g.lock?' lock':''}`});if(g.id)e.dataset.id=g.id;if(g.color)e.style.setProperty('--c',g.color);e.style[g.axis=='h'?'top':'left']=g.at+'px';return e}
+function gDraw(p,n){
+  const m=MV&&V.margins[n],l=(st,w)=>{const e=E('div',{className:'mg'});e.style.cssText=st+`border-width:${w}`;p.append(e)},z=1/zoom+'px';
+  if(m){const[a,b,c,d]=m.box;l(`left:${a}px;top:${b}px;width:${c-a}px;height:${d-b}px;box-sizing:border-box;`,z);m.x.forEach(x=>l(`left:${x}px;top:${b}px;height:${d-b}px;`,`0 0 0 ${z}`));m.y.forEach(y=>l(`top:${y}px;left:${a}px;width:${c-a}px;`,`${z} 0 0 0`))}
+  if(GV)V.guides[n].forEach(g=>p.append(gEl(g)))}
+function onlyG(pg){                                         // 吸い付く先：見えているガイドと、余白・段
+  const n=+pg.dataset.page,g=GV?V.guides[n]:[],m=MV&&V.margins[n],f=a=>g.filter(x=>x.axis==a).map(x=>x.at);
+  return{X:[...f('v'),...(m?[m.box[0],m.box[2],...m.x]:[])],Y:[...f('h'),...(m?[m.box[1],m.box[3],...m.y]:[])]}}
+function gLines(pg){                                        // 線を動かすときの目安：枠の端と中心、語の頭と末尾、頁の中心
+  const X=[pg.offsetWidth/2],Y=[pg.offsetHeight/2],m=MV&&V.margins[+pg.dataset.page];if(m){X.push(m.box[0],m.box[2],...m.x);Y.push(m.box[1],m.box[3],...m.y)}
+  pg.querySelectorAll('.f:not(.master)').forEach(o=>{const r=itemRect(o);X.push(r[0],(r[0]+r[2])/2,r[2]);Y.push(r[1],(r[1]+r[3])/2,r[3])});pg.querySelectorAll('.w').forEach(o=>{const r=wordRect(o);X.push(r[0],r[2]);Y.push(r[1],r[3])});return{X,Y}}
+function gTo(g,ev){                                         // つかんだ線を、押している所へ
+  const i=g.axis=='h'?1:0,L=[g.pg.offsetWidth,g.pg.offsetHeight][i],p=pagePt(ev,g.pg)[i]+(g.off||0);let v=p,best=4/zoom;
+  if(!ev.altKey)for(const q of i?g.snap.Y:g.snap.X)if(q>=0&&q<=L&&Math.abs(q-p)<best){best=Math.abs(q-p);v=q}
+  g.at=Math.max(0,Math.min(L,v));g.el.style[i?'top':'left']=g.at+'px';say(`${gName(g.axis)}　${gFrom(g.axis)} ${mm(gVis(g.axis,g.at,+g.pg.dataset.page))} mm`)}
+function gSize(g,px,py,off){                                // 大きさを変えるとき、動いている端を線にそろえる
+  const f=g.f,q=itemRect(f),[lx,ly]=toLocal(f,px,py),r=[0,0,+f.dataset.w,+f.dataset.h];r[g.h.dataset.x==1?2:0]+=lx;r[g.h.dataset.y==1?3:1]+=ly;const p=local2rect(f,...r);
+  return snap({pg:g.pg,snap:{X:g.snap.X,Y:g.snap.Y,r:[0,1].map(i=>Math.abs(p[i]-q[i])>Math.abs(p[i+2]-q[i+2])?q[i]:q[i+2]).flatMap((v,i,a)=>i?[]:[a[0],a[1],a[0],a[1]])}},[px,py],off)}
+function guideBox(s){
+  const n=cur,W=V.size[n],go=()=>{const a=$('#ga').value,v=+$('#gm').value*72/25.4;if($('#gm').value!=='')op('guide.add',{axis:a,at:gVis(a,v,n),page:n,every:EV})},L=V.guides[n],ck=(t,v,f,id)=>E('label',{className:'chk'},E('input',{type:'checkbox',id,checked:v,onchange:x=>{f(x.target.checked);draw()}}),t),H=turn%180?['v','h']:['h','v'];
+  const T=(k,t)=>Bt(t,()=>{tool=tool==k?null:k;if(tool)GV=true;draw();if(tool)say('頁の上の、置きたい所を押してください。押したまま動かすと、場所を決められます')},{className:tool==k?'on':''});
+  s.append(H3('ガイド（そろえるための線）'),Row(T('gh','横の線を置く'),T('gv','縦の線を置く')),ck('全部の頁でそろえる（置く・動かす・消すを、どの頁の同じ所にも）',EV,v=>EV=v,'gev'),
+    E('label',{},`数字で置く（${W[2]} 頁）`,E('span',{className:'row'},E('select',{id:'ga'},...H.map(a=>E('option',{value:a},gName(a)+'　'+gFrom(a)))),E('input',{type:'number',id:'gm',step:.5,min:0,style:'width:80px',onkeydown:e=>{if(e.key=='Enter'&&!e.isComposing)go()}}),'mm',Bt('置く',go,{id:'gg'}))),
+    ck('線を見せる',GV,v=>GV=v,'gvs'),ck('余白と段の線を見せる',MV,v=>MV=v,'gms'),Hint('見えている線に近づくと、写真・囲み・文字の枠の端と中心、語の頭と末尾がそろいます（Alt を押している間はそろえません）。線は印刷に出ません。'));
+  if(L.length)s.append(E('b',{},W[2]+' 頁の線'),E('div',{className:'list'},...L.map(g=>E('div',{className:'hit'},E('button',{disabled:g.lock,onclick:()=>{sels=[];GS={id:g.id,page:n};mark();refreshBar();side()}},`${gName(g.axis)}　${gFrom(g.axis)} ${mm(gVis(g.axis,g.at,n))} mm${g.master?'（親頁）':g.lock?'（固定）':g.wide?'（見開き）':''}`)))));
+  if(V.guides.some(L=>L.some(g=>!g.lock)))s.append(Row(...(L.some(g=>!g.lock)?[Bt('この頁の線を全部消す',()=>op('guide.delete',{page:n}))]:[]),Bt('全部の頁の線を消す',()=>confirm('全部の頁の線を消します（元に戻せます）')&&op('guide.delete',{every:true}))));
+}
+function guideSel(s){
+  const g=gOf(GS),n=GS.page,w=gVis(g.axis,g.at,n);
+  s.append(H3('選んだ線：'+gName(g.axis)),num(gFrom(g.axis)+' mm',mm(w),v=>op('guide.move',{...GS,at:gVis(g.axis,v*72/25.4,n),every:EV})),
+    Row(Bt('全部の頁の同じ所に置く',()=>op('guide.add',{axis:g.axis,at:g.at,page:n,every:true})),Bt('この線を消す',()=>op('guide.delete',{...GS,every:EV}))),
+    ...(panel=='guide'?[]:[E('label',{className:'chk'},E('input',{type:'checkbox',checked:EV,onchange:x=>EV=x.target.checked}),'ほかの頁の同じ所にある線も、一緒に動かす・消す')]),Hint('つかんで動かすか、矢印キーで 0.5pt、Shift を押しながらで 5pt。Delete で消えます。'));
+}
+// 選んだものを、いちばん近い線にそろえる（ほかの頁の物も、その頁の同じ所へ）
+function toLine(s){
+  const f=sels.find(x=>!x.par),e=nodeOf(f),pg=e.closest('.p'),n=+pg.dataset.page,L=onlyG(pg);if(!L.X.length&&!L.Y.length)return;
+  const r=e.classList.contains('w')?wordRect(e):itemRect(e),W=freeW(),m=W.length&&mat(W[0].closest('.f')),al=m?(Math.abs(m[3])>Math.abs(m[2])?'h':'v'):null;   // 語は、行の向きの端だけ
+  const A=(t,sd,mid)=>{const k=mid?sd:/left|right/.test(sd)?'v':'h',i=k=='h'?1:0,ed=mid?'mid':/left|top/.test(sd)?'lo':'hi',v={lo:r[i],hi:r[i+2],mid:(r[i]+r[i+2])/2}[ed],to=(i?L.Y:L.X).reduce((a,b)=>a===null||Math.abs(b-v)<Math.abs(a-v)?b:a,null);
+    return Bt(t,()=>keepSel(op('line.align',{axis:k,at:to,edge:ed,words:words(),ids:ids(),carry})),{disabled:to===null||al!==null&&(k!=al||!!mid),title:to===null?'その向きの線がありません':`${gFrom(k)} ${mm(gVis(k,to,n))} mm の線へ`})};
+  s.append(E('b',{},'いちばん近い線にそろえる'),Row(A('上を線に',side4(0,-1)),A('下を線に',side4(0,1)),A('左を線に',side4(-1,0)),A('右を線に',side4(1,0)),A('上下の中心を線に',turn%180?'v':'h',true),A('左右の中心を線に',turn%180?'h':'v',true)));
+}
 // 探す・置きかえる
 async function search(){if(!FIND.q)return;const r=await ask('find',{q:FIND.q});if(!r)return;FIND.hits=r.hits;FIND.cell=r.cell;FIND.on=new Set(r.hits.map((h,i)=>h.ok?i:-1).filter(i=>i>=0));side()}
 function go(h){sels=h.sel&&nodeOf(h.sel)?[h.sel]:h.word!=null?[{sid:h.sid,para:h.para,word:h.word}]:h.sid?[{par:true,sid:h.sid,para:h.para}]:[];mark();refreshBar();side();const e=sels.length&&nodeOf(sels[0]);if(e)(e.classList.contains('f')?e:e.querySelector('i,u')||e).scrollIntoView({block:'center',inline:'center'});else if(h.page!=null)toPageNo(h.page)}
@@ -556,16 +608,20 @@ function under(ev){
 }
 let G=null;
 $('#main').addEventListener('mousedown',ev=>{
-  if(ev.button||!V||!V.open||ev.target.closest('.cap'))return;const pg=ev.target.closest('.p');if(!pg){if(ev.target.closest('.leaf')||ev.target.id=='main'){if(ev.offsetX>ev.target.clientWidth)return;sels=[];SFM=null;mark();refreshBar();side()}return}
+  if(ev.button||!V||!V.open||ev.target.closest('.cap'))return;const pg=ev.target.closest('.p');if(!pg){if(ev.target.closest('.leaf')||ev.target.id=='main'){if(ev.offsetX>ev.target.clientWidth)return;sels=[];SFM=GS=null;mark();refreshBar();side()}return}
   if(document.activeElement&&document.activeElement!=document.body)document.activeElement.blur();
   ev.preventDefault();cur=+pg.dataset.page;const at={x:ev.clientX,y:ev.clientY,pg};
+  const top=document.elementsFromPoint(ev.clientX,ev.clientY).find(e=>e.matches('.hd,.mv')),gl=!top&&ev.target.closest('.gl');   // 線の下にかくれた つかみ所 を先に
+  if(gl&&!tool){sels=[];GS={id:gl.dataset.id,page:cur};mark();refreshBar();side();const g=gOf(GS);if(g)G={t:'guide',el:gl,axis:g.axis,at:g.at,off:g.at-pagePt(ev,pg)[g.axis=='h'?1:0],...at,snap:gLines(pg)};return}
+  GS=null;
+  if(tool=='gh'||tool=='gv'){const axis=(tool=='gh')==!(turn%180)?'h':'v',el=gEl({axis,at:0});pg.append(el);G={t:'gnew',el,axis,...at,snap:gLines(pg)};gTo(G,ev);return}
   if(ED&&!tool){const u=under(ev),e=u.pl||u.w;if(!u.it){if(e)edGo(e.dataset.sid,+e.dataset.para);else if(u.text&&u.text.dataset.story!=ED.sid)edGo(u.text.dataset.story,0);return}}
   if(tool){G={t:'rect',...at,a:pagePt(ev,pg)};const g=E('div',{id:'guide'});pg.append(g);g.style.display='block';G.g=g;return}
-  const h=ev.target.closest('.hd'),mv=ev.target.closest('.mv');
-  if(h){G={t:'size',f:h.closest('.f'),h,...at};return}
-  if(mv){G={t:'item',f:mv.closest('.f'),...at};return}
+  const h=top?.closest('.hd'),mv=top?.closest('.mv');
+  if(h){const f=h.closest('.f');G={t:'size',f,h,...at,snap:f.dataset.kind=='text'?onlyG(pg):lines(f)};return}
+  if(mv){const f=mv.closest('.f');G={t:'item',f,...at,snap:{...onlyG(pg),r:itemRect(f)}};return}
   const u=under(ev),e=u.w||u.it;
-  if(!ev.shiftKey&&sels.length>1&&canCopy()){const on=x=>x&&sels.some(s=>same(s,selOf(x))),q=e?on(e)&&e:on(u.pl)?u.pl:on(u.text)&&u.text;if(q){G={t:'multi',e:q,f:null,...at};return}}   // 選んだものの上からなぞると、まとめて動く
+  if(!ev.shiftKey&&sels.length>1&&canCopy()){const on=x=>x&&sels.some(s=>same(s,selOf(x))),q=e?on(e)&&e:on(u.pl)?u.pl:on(u.text)&&u.text;if(q){G={t:'multi',e:q,f:null,...at,snap:{...onlyG(pg),r:union([...sels.filter(s=>s.id).map(s=>itemRect(nodeOf(s))),...freeW().map(w=>wordRect(w))])}};return}}   // 選んだものの上からなぞると、まとめて動く
   if(!e){G={t:'band',f:u.text,pl:u.pl,...at,add:ev.shiftKey};return}
   if(ev.shiftKey){pick(e,true);return}
   pick(e);G=u.w?{t:'word',w:e,f:u.text,...at}:{t:'item',f:e,...at};if(!u.w)G.snap=lines(e);
@@ -573,10 +629,10 @@ $('#main').addEventListener('mousedown',ev=>{
 // そろえる目安：同じ頁のほかの枠の端と中心、頁の中心
 function lines(f){
   const pg=f.closest('.p'),X=[pg.offsetWidth/2],Y=[pg.offsetHeight/2];
-  pg.querySelectorAll('.f:not(.master)').forEach(o=>{if(o==f||o.dataset.kind=='shade')return;const r=itemRect(o);X.push(r[0],(r[0]+r[2])/2,r[2]);Y.push(r[1],(r[1]+r[3])/2,r[3])});return{X,Y,r:itemRect(f)}}
-function snap(g,d,off){
+  pg.querySelectorAll('.f:not(.master)').forEach(o=>{if(o==f||o.dataset.kind=='shade')return;const r=itemRect(o);X.push(r[0],(r[0]+r[2])/2,r[2]);Y.push(r[1],(r[1]+r[3])/2,r[3])});const g=onlyG(pg);return{X:[...X,...g.X],Y:[...Y,...g.Y],r:itemRect(f)}}
+function snap(g,d,off,only=-1,ends){                        // only：0 横だけ・1 縦だけ。ends：端だけを見る（中心は見ない）
   g.pg.querySelectorAll('.ln').forEach(e=>e.remove());if(off||!g.snap)return d;
-  return d.map((v,i)=>{const L=i?g.snap.Y:g.snap.X,r=g.snap.r,P=[r[i],(r[i]+r[i+2])/2,r[i+2]];let best=4/zoom,out=v,at=null;
+  return d.map((v,i)=>{if(only>=0&&i!=only)return v;const L=i?g.snap.Y:g.snap.X,r=g.snap.r,P=ends?[r[i],r[i+2]]:[r[i],(r[i]+r[i+2])/2,r[i+2]];let best=4/zoom,out=v,at=null;
     for(const p of P)for(const l of L)if(Math.abs(p+v-l)<best){best=Math.abs(p+v-l);out=l-p;at=l}
     if(at!==null){const e=E('div',{className:'ln'});e.style.cssText=i?`left:0;right:0;top:${at}px;height:${1/zoom}px`:`top:0;bottom:0;left:${at}px;width:${1/zoom}px`;g.pg.append(e)}return out})}
 const slide=(f,px,py)=>{const m=mat(f);f.style.transform=`matrix(${m[0]},${m[1]},${m[2]},${m[3]},${m[4]+px},${m[5]+py})`};
@@ -585,15 +641,20 @@ addEventListener('mousemove',ev=>{
   if(G.t=='rect'){const b=pagePt(ev,G.pg),a=G.a;G.r=[Math.min(a[0],b[0]),Math.min(a[1],b[1]),Math.max(a[0],b[0]),Math.max(a[1],b[1])];Object.assign(G.g.style,{left:G.r[0]+'px',top:G.r[1]+'px',width:G.r[2]-G.r[0]+'px',height:G.r[3]-G.r[1]+'px'})}
   if(G.t=='band'){const b=$('#band');G.b=[Math.min(G.x,ev.clientX),Math.min(G.y,ev.clientY),Math.max(G.x,ev.clientX),Math.max(G.y,ev.clientY)];Object.assign(b.style,{display:'block',left:G.b[0]+'px',top:G.b[1]+'px',width:G.b[2]-G.b[0]+'px',height:G.b[3]-G.b[1]+'px'})}
   if(G.t=='item'){G.d=snap(G,[px,py],ev.altKey);slide(G.f,...G.d)}
-  if(G.t=='size'){const[lx,ly]=toLocal(G.f,px,py),r=[0,0,+G.f.dataset.w,+G.f.dataset.h];r[G.h.dataset.x==1?2:0]+=lx;r[G.h.dataset.y==1?3:1]+=ly;G.r=r;G.h.style.transform=`translate(${lx}px,${ly}px)`}
+  if(G.t=='guide'||G.t=='gnew'){gTo(G,ev);return}
+  if(G.t=='size'){const[lx,ly]=toLocal(G.f,...gSize(G,px,py,ev.altKey)),r=[0,0,+G.f.dataset.w,+G.f.dataset.h];r[G.h.dataset.x==1?2:0]+=lx;r[G.h.dataset.y==1?3:1]+=ly;G.r=r;G.h.style.transform=`translate(${lx}px,${ly}px)`}
   if(G.t=='word'){const[lx,ly]=toLocal(G.f,px,py);G.ax=G.ax||(Math.abs(ly)>=Math.abs(lx)?'y':'x');const d=G.w.dataset;
     if(G.ax=='y'){let st=Math.max(0,+d.start+ly);
       if(!ev.altKey){let best=2;G.f.querySelectorAll('.w').forEach(o=>{if(o!=G.w&&Math.abs(+o.dataset.start-(+d.start+ly))<best){best=Math.abs(+o.dataset.start-(+d.start+ly));st=+o.dataset.start}})}
+      const m=mat(G.f),i=Math.abs(m[3])>Math.abs(m[2])?1:0,k=m[2+i];G.snap=G.snap||{...onlyG(G.pg),r:wordRect(G.w)};   // ガイドには、語の頭か末尾がそろう
+      const v=(st-d.start)*k,q=snap(G,i?[0,v]:[v,0],ev.altKey,i,true)[i];if(q!=v)st=Math.max(0,+d.start+q/k);
       G.st=st;move([G.w],0,st-d.start)}
     else{G.dx=-lx;move([...G.f.querySelectorAll(`.w[data-para="${d.para}"]`)],lx,0)}}
   if(G.t=='multi'){
     const N=sels.filter(s=>s.id).map(nodeOf),W=freeW();let q=[px,py];G.go={along:0,across:0};
-    if(W.length){const f=(W.includes(G.e)?G.e:W[0]).closest('.f'),m=mat(f),[lx,ly]=toLocal(f,px,py);G.ax=G.ax||(Math.abs(ly)>=Math.abs(lx)?'y':'x');
+    if(!W.length)q=snap(G,q,ev.altKey);
+    if(W.length){const f=(W.includes(G.e)?G.e:W[0]).closest('.f'),m=mat(f);let[lx,ly]=toLocal(f,px,py);G.ax=G.ax||(Math.abs(ly)>=Math.abs(lx)?'y':'x');
+      const o=G.ax=='y'?2:0,i=Math.abs(m[o+1])>Math.abs(m[o])?1:0,v=(G.ax=='y'?ly:lx)*m[o+i],s=snap(G,i?[0,v]:[v,0],ev.altKey,i)[i]/m[o+i];G.ax=='y'?ly=s:lx=s;
       if(G.ax=='y'){G.go.along=ly;q=[m[2]*ly,m[3]*ly];move(W,0,ly)}
       else{G.go.across=-lx;q=[m[0]*lx,m[1]*lx];move(W.flatMap(w=>[...w.closest('.f').querySelectorAll(`.w[data-para="${w.dataset.para}"]`)]),lx,0)}}
     N.forEach(f=>slide(f,...q));Object.assign(G.go,{dx:q[0],dy:q[1]})}
@@ -613,7 +674,9 @@ addEventListener('mouseup',ev=>{
     if(k=='text'){draw();addBox(page,rect);return}
     if(k=='photo'){draw();photo(d=>op('photo.add',{page,rect,...d}))}else op(k+'.add',{page,rect});return}
   if(g.t=='band'){$('#band').style.display='none';if(g.on)band(g.b,g.add);else if(g.pl)pick(g.pl,g.add);else if(!g.add){sels=g.f?[selOf(g.f)]:[];mark();refreshBar();side()}return}
+  if(g.t=='gnew'){const page=+g.pg.dataset.page;g.el.remove();tool=null;draw();op('guide.add',{axis:g.axis,at:g.at,page,every:EV});return}
   if(!g.on){if(g.t=='multi')pick(g.e);return}
+  if(g.t=='guide'){op('guide.move',{id:GS.id,page:GS.page,at:g.at,every:EV});return}
   if(g.t=='item'){const a={id:g.f.dataset.id,dx:g.d[0],dy:g.d[1]};g.f.dataset.kind=='text'?op('frame.move',{...a,carry}):op('item.move',a)}
   if(g.t=='size'){const p=local2rect(g.f,...g.r),q=itemRect(g.f),a={id:g.f.dataset.id,left:p[0]-q[0],top:p[1]-q[1],right:p[2]-q[2],bottom:p[3]-q[3]};g.f.dataset.kind=='text'?op('frame.resize',{...a,keep:keepText}):op('item.resize',a)}
   if(g.t=='word'){const a={...sels[0]};g.ax=='y'?op('word.move',{...a,start:g.st,carry}):op('col.move',{sid:a.sid,para:a.para,d:g.dx,carry})}
@@ -637,7 +700,9 @@ addEventListener('keydown',async ev=>{
   if(c&&k=='f'){ev.preventDefault();panel='find';draw();$('#fq').focus();$('#fq').select();return}
   if(/INPUT|TEXTAREA|SELECT/.test(ev.target.tagName)&&ev.target.type!='checkbox')return;
   if(c){const F={z:()=>call(ev.shiftKey?'redo':'undo'),y:()=>call('redo'),s:()=>call('save'),c:canCopy()&&copy,x:canCopy()&&(async()=>{if(await copy())remove()}),v:V.clip&&paste}[k];if(F){ev.preventDefault();F()}return}
-  if(k=='escape'){tool=null;sels=[];draw()}
+  if(k=='escape'){tool=null;sels=[];GS=null;draw()}
+  if(GS&&gOf(GS)){const g=gOf(GS),D={arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]}[k];if(k=='delete'){ev.preventDefault();op('guide.delete',{...GS,every:EV});return}
+    if(D){ev.preventDefault();if(busy)return;const q=toPage(D[0]*zoom,D[1]*zoom)[g.axis=='h'?1:0]*(ev.shiftKey?5:.5);if(Math.abs(q)>.1)op('guide.move',{...GS,at:g.at+q,every:EV});return}}
   if(!sels.length)return;const D={arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]}[k],n=ev.shiftKey?5:.5;
   if(k=='delete'){ev.preventDefault();remove()}
   if(!D||!canCopy())return;ev.preventDefault();if(busy)return;const[px,py]=toPage(D[0]*n*zoom,D[1]*n*zoom),s=sels[0],e=nodeOf(s);
