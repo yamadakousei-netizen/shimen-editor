@@ -110,13 +110,16 @@ async function call(c,a={},raw){
   await ready;
   if(c=='upload'){await E.write('/w/in.idml',new Uint8Array(await a.arrayBuffer()));return photos(await run('open',{name:raw}))}
   if(c=='open'){const x=await tx('draft','readonly',s=>s.get(a.path));if(!x)return{error:'控えがありません'};await E.write('/w/in.idml',x.data);return photos(await run('open',{name:x.name,log:x.log}))}
+  if(c=='src_upload'){await E.write('/w/src.idml',new Uint8Array(await a.arrayBuffer()));return run('src_open',{name:raw})}   // スタイルを取り込む元
+  if(c=='src_open'){const x=await tx('draft','readonly',s=>s.get(a.path));if(!x)return{error:'控えがありません'};await E.write('/w/src.idml',x.data);return run('src_open',{name:x.name})}
+  if(c=='src_files')return{files:(await listed({})).files};
   if(c=='forget'){await tx('draft','readwrite',s=>s.clear());return listed(await run('view'))}
   if(c=='folder'){dir=a.off?null:await window.showDirectoryPicker({mode:'readwrite',id:'shimen'});await tx('set','readwrite',s=>dir?s.put(dir,'dir'):s.delete('dir')).catch(()=>{});const r=await run('view');return r.open?photos(r):listed(r)}
   if(c=='save')return save();
   if(c=='pdf')return pdf(a.turn||0);
   if(c=='close'){if(timer)await draft();for(const u of imgs.values())URL.revokeObjectURL(u);imgs.clear()}
   const r=await run(c,a);
-  if(['op','undo','redo','plan_do'].includes(c)&&!r.error)later();
+  if(['op','undo','redo','plan_do','src_do'].includes(c)&&!r.error)later();
   return r.open===false?listed(r):photos(r);
 }
 if('serviceWorker'in navigator)navigator.serviceWorker.register(base+'sw.js').catch(e=>console.warn(e));

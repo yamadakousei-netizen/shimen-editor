@@ -28,6 +28,8 @@ def run(cmd, a):
     if cmd == "open":
         kyotsu.open_("/w/in.idml", re.sub(r"\.idml$", "", a["name"], flags=re.I), a.get("log"))
         return kyotsu.view()
+    if cmd == "src_open":
+        return kyotsu.source("/w/src.idml", re.sub(r"\.idml$", "", a["name"], flags=re.I))
     if cmd in ("save", "draft"):
         if S["doc"] is None:
             raise IdmlError("ファイルを開いていない")

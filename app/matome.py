@@ -106,9 +106,14 @@ class Matome:
                 self._set_lead(sid, k, cs[k]["lead"] + v)
 
     def op_group_move(self, words=(), ids=(), along=0, across=0, dx=0, dy=0, carry=True):
-        """語（行に沿って along、行ごと左へ across）と枠（頁の座標で dx, dy）を一緒に動かす。"""
+        """語（行に沿って along、行ごと左へ across）と枠（頁の座標で dx, dy）を一緒に動かす。文字の枠を選んでいれば、中の語は枠と一緒に動く。"""
         along, across, dx, dy = float(along), float(across), float(dx), float(dy)
-        P, ids = self._by_para(words), list(dict.fromkeys(ids))
+        ids = list(dict.fromkeys(ids))
+        inner = {i: self._inside(i) for i in ids if self._is_text(i)}
+        mine = set().union(*inner.values())
+        words = [(s, int(p), int(k)) for s, p, k in words]
+        kept = [(s, p, self.col(s, p)["words"][k]["start"] + .1) for s, p, k in words if (s, p, k) in mine]
+        P = self._by_para([w for w in words if w not in mine])
         if across:
             P = {k: set(range(len(self.cols[k[0]][k[1]]["words"]))) for k in P}
         if along and P:
@@ -117,7 +122,8 @@ class Matome:
                 dx, dy = (v * -low / along for v in (dx, dy))
                 along = -low
         moved = {(s, p, k) for (s, p), v in P.items() for k in v}
-        extra = [i for i in self._carried(moved) if i not in ids] if carry and P else []
+        with_frame = [i for i in self._carried(mine) if i not in ids] if carry and mine else []
+        extra = [i for i in self._carried(moved | mine) if i not in ids and i not in with_frame] if carry and P else []
         for (s, p), v in P.items() if along else ():
             self._shift_words(s, p, {k: self.cols[s][p]["words"][k]["start"] + along for k in v})
         if across:
@@ -127,14 +133,34 @@ class Matome:
         if extra:
             s, p = next(iter(P))
             self._push(s, self.cols[s][p], -across, along, extra)
-        for i in ids:
-            if self.d.item(i)[1].tag == "TextFrame":
-                raise IdmlError("本文の枠は、ほかの物と一緒には動かせない")
+        for i in ids + with_frame:
             self.d.move_item(i, dx, dy)
+        self._on_page(ids)
+        self.want += kept
         self.want_ids += ids
-        return "%d 個を一緒に動かす" % (len(moved) + len(ids) + len(extra))
+        return "%d 個を一緒に動かす" % (len(moved) + len(ids) + len(extra) + len(with_frame))
 
-    def op_group_delete(self, words=(), ids=()):
+    def _on_page(self, ids):
+        """動かした枠が頁の外へ出て、画面から消えてしまわないか。"""
+        was = [i for i in ids if i in self._rects()]
+        if was:
+            self._settle()
+            now = self._rects()
+            if any(i not in now for i in was):
+                raise IdmlError("枠が頁の外へ出てしまう")
+
+    def _is_text(self, i):
+        return self.d.item(i)[1].tag in ("TextFrame", "EndnoteTextFrame")
+
+    def _inside(self, i):
+        """文字の枠の中の、位置の決まった語。"""
+        return {(sid, c["para"], k) for sid, f in self.frames.items() if any(it["id"] == i for _, it in f["items"])
+                for c in self.cols[sid] if c["words"] and self._frame_of(sid, c)[1]["id"] == i for k in range(len(c["words"]))}
+
+    def op_group_delete(self, words=(), ids=(), paras=()):
+        """語・枠・段落を一度に消す。文字の枠は、中の文字ごと消える。"""
+        gone = {s for s, f in self.frames.items() if f["items"] and all(it["id"] in ids for _, it in f["items"])}
+        words, paras = [w for w in words if w[0] not in gone], sorted({(s, int(p)) for s, p in paras if s not in gone}, reverse=True)
         P = self._by_para(words)
         for (s, p), v in P.items():
             c = self.cols[s][p]
@@ -144,9 +170,11 @@ class Matome:
                 if k - 1 in v:
                     ws[k]["join"] = False
             self._write(s, c, [w for k, w in enumerate(ws) if k not in v])
+        for s, p in paras:
+            self.op_para_delete(s, p)
         for i in dict.fromkeys(ids):
             self.op_item_delete(i)
-        return "%d 個を消す" % (sum(map(len, P.values())) + len(set(ids)))
+        return "%d 個を消す" % (sum(map(len, P.values())) + len(set(ids)) + len(paras))
 
     # ------------------------------------------------ そろえる
     def op_words_align(self, words, how="head", carry=True):
@@ -174,8 +202,15 @@ class Matome:
         """はじめの枠にそろえる：left right top bottom cx cy。等間隔：dx dy。同じ大きさ：w h（写真は縦横の比を保つ）。"""
         ids = list(dict.fromkeys(ids))
         R = self._rects()
-        if any(i not in R or R[i][2] == "text" for i in ids):
-            raise IdmlError("そろえられるのは写真・囲み・網")
+        if any(i not in R for i in ids):
+            raise IdmlError("この枠は、そろえられない")
+        if how in ("w", "h") and any(R[i][2] == "text" for i in ids):
+            raise IdmlError("文字の枠の大きさは、そろえられない")
+        box = {i: [x for x in self._carried(self._inside(i)) if x not in ids] for i in ids if R[i][2] == "text"}      # 文字の枠には、中の語の囲み・網も付いて行く
+
+        def go(i, dx, dy):
+            for x in [i] + box.get(i, []):
+                self.d.move_item(x, dx, dy)
         if len(ids) < (3 if how in ("dx", "dy") else 2):
             raise IdmlError("%d つ以上選ぶ" % (3 if how in ("dx", "dy") else 2))
         k = R[ids[0]][1]
@@ -191,7 +226,7 @@ class Matome:
             y = R[o[0]][1][a]
             for i in o:
                 r = R[i][1]
-                self.d.move_item(i, *((y - r[0], 0) if a == 0 else (0, y - r[1])))
+                go(i, *((y - r[0], 0) if a == 0 else (0, y - r[1])))
                 y += r[a + 2] - r[a] + room / (len(o) - 1)
         for i in ids[1:] if how not in ("dx", "dy") else ():
             r = R[i][1]
@@ -204,7 +239,8 @@ class Matome:
             else:
                 d = {"left": (k[0] - r[0], 0), "right": (k[2] - r[2], 0), "top": (0, k[1] - r[1]), "bottom": (0, k[3] - r[3]),
                      "cx": ((k[0] + k[2] - r[0] - r[2]) / 2, 0), "cy": (0, (k[1] + k[3] - r[1] - r[3]) / 2)}[how]
-                self.d.move_item(i, *d)
+                go(i, *d)
+        self._on_page(ids)
         self.want_ids += ids
         return "%d 個の%sをそろえる" % (len(ids), name)
 
@@ -316,9 +352,7 @@ class Matome:
     def op_frame_move(self, id, dx, dy, carry=True):
         """本文の枠を動かす。中の語に付いた囲み・網も一緒に動く。"""
         sid, _, _ = self._text_frame(id)
-        mine = {(sid, c["para"], k) for c in self.cols[sid] if c["words"] and self._frame_of(sid, c)[1]["id"] == id
-                for k in range(len(c["words"]))}
-        for i in [id] + (self._carried(mine) if carry and self.frames[sid]["vert"] else []):
+        for i in [id] + (self._carried(self._inside(id)) if carry and self.frames[sid]["vert"] else []):
             self.d.move_item(i, float(dx), float(dy))
         self.want_ids.append(id)
         return "本文の枠を動かす（%.1f, %.1f）" % (float(dx), float(dy))

@@ -63,6 +63,7 @@ body.ed #ed{display:flex;flex-direction:column;min-height:0;background:#fff;bord
 #edm{padding:6px 12px;border-top:1px solid #ccd3d8;font-size:13px;color:#555}#edm .ng{color:#a61e1e}
 .p .here i{background:#d8ebff}.p .here u{background:#d8ebff}
 #side label.chk{display:flex;gap:6px;align-items:start}#side label.chk input{margin-top:5px}
+.sr{display:grid;grid-template-columns:auto 1fr;gap:2px 7px;padding:5px 6px;border-bottom:1px solid #e6eaed;font-size:13px;align-items:start}#side .sr input{margin-top:5px}.sr .k{float:right;font-size:11px;border-radius:3px;padding:0 5px;margin-left:5px;background:#dff0e0;color:#1d5b27}.sr .k.diff{background:#ffe2c4;color:#8a3d00}.sr .k.same{background:#e6eaed;color:#555}.sr small{display:block;color:#666}.sr b{overflow-wrap:anywhere}#side .sr select{grid-column:2;width:auto;font-size:12px;padding:1px 3px}.sr.off{color:#777}
 .list{max-height:46vh;overflow:auto;border:1px solid #ccd3d8;border-radius:5px;margin:6px 0}
 .hit{display:flex;gap:6px;align-items:start;padding:4px 6px;border-bottom:1px solid #e6eaed;font-size:13px}.hit input{margin-top:5px}
 .hit button{border:0;background:none;text-align:left;padding:0;flex:1}.hit button:enabled:hover{text-decoration:underline}.hit button:disabled{opacity:1}
@@ -83,9 +84,10 @@ const call=(c,a={},raw)=>line(async()=>{
   const r=await send(c,a,raw);
   if(r.error){say(r.error,true);if(V)draw();return null}
   if(c=='op'){FIND.hits=null;if(r.pick)sels=r.pick;else if(/^(put|text\.replace|page\.|clip\.|col\.|.*\.(add|delete)$)/.test(a.op)&&!/^(box|shade)\.add$/.test(a.op))sels=[]}
+  if(c=='src_do')FIND.hits=null;
   if(c=='undo'||c=='redo'){sels=[];FIND.hits=null}
-  if(c=='open'||c=='upload'||c=='close'){sels=[];FIND.hits=CHK=clip=STY=SFM=null;cur=0}
-  if(panel=='style'&&/^(op|undo|redo|plan_do)$/.test(c))STY=null;
+  if(c=='open'||c=='upload'||c=='close'){sels=[];FIND.hits=CHK=clip=STY=SFM=SRC=null;cur=0}
+  if(panel=='style'&&/^(op|undo|redo|plan_do|src_do)$/.test(c))STY=null;
   if(ED&&(c=='open'||c=='upload'||c=='close')){clearTimeout(ED.t);ED=null;document.body.classList.remove('ed');$('#ed').replaceChildren()}
   V=r;draw();if(panel=='style'&&V.open&&!STY&&!ED)styLoad();if(r.saved)say('書き出しました\n'+r.saved);
   if(ED&&a.op!='story.write'&&/^(op|undo|redo|plan_do)$/.test(c))edReload();return r;
@@ -163,9 +165,13 @@ function mark(){
   if(sels.length==1&&sels[0].id){for(const[x,y]of[[0,0],[1,0],[0,1],[1,1]]){const h=E('div',{className:'hd'});h.style.left=x*e.dataset.w-4.5+'px';h.style.top=y*e.dataset.h-4.5+'px';h.dataset.x=x;h.dataset.y=y;e.append(h)}
     if(e.dataset.kind=='text'){const h=E('div',{className:'mv',title:'つかんで、本文の枠ごと動かす'});h.style.left=e.dataset.w/2-7+'px';h.style.top='-19px';e.append(h);const r=h.getBoundingClientRect(),q=e.closest('.sheet').getBoundingClientRect();if(r.top<q.top||r.left<q.left||r.right>q.right||r.bottom>q.bottom)h.style.top='5px'}}
 }
-function pick(e,add){SFM=null;const s=selOf(e);if(add&&!s.par&&!sels.some(x=>x.par)){const k=sels.findIndex(x=>same(x,s));k<0?sels.push(s):sels.splice(k,1)}else sels=[s];mark();refreshBar();side()}
+function pick(e,add){SFM=null;const s=selOf(e);if(add){const k=sels.findIndex(x=>same(x,s));k<0?sels.push(s):sels.splice(k,1)}else sels=[s];mark();refreshBar();side()}
 const refreshBar=()=>{const b=[...document.querySelectorAll('#bar button')].find(b=>b.textContent=='写す');if(b)b.disabled=!canCopy()};
 const canCopy=()=>words().length+ids().length>0;
+const pars=()=>sels.filter(s=>s.par).map(s=>[s.sid,s.para]),selF=()=>sels.filter(s=>s.id).map(nodeOf).filter(f=>f.dataset.kind=='text');   // 選んだ段落、選んだ文字の枠
+const freeW=()=>{const F=new Set(selF());return sels.filter(s=>!s.id&&!s.par).map(nodeOf).filter(w=>!F.has(w.closest('.f')))};   // 選んだ語のうち、枠と一緒には動かないもの
+// 直した後も、枠と段落は選んだままにする
+async function keepSel(p){const k=sels.filter(s=>s.id||s.par),r=await p;if(r&&k.length){const q=k.filter(s=>!sels.some(x=>same(x,s)));if(q.length){sels=[...sels,...q];mark();refreshBar();side()}}return r}
 // ---- 写して貼る
 // ---- 文章を書く画面：本文をまるごと続けて書く。手が止まると誌面に反映する
 let ED=null;                                                // {sid,view,last,t,comp,when,pos}
@@ -291,7 +297,7 @@ document.addEventListener('selectionchange',()=>{if(ED&&edt()?.contains(getSelec
 // ---- 写して貼る（誌面の上の物）
 async function copy(){if(!canCopy())return false;const page=cur,r=await call('copy',{words:words(),ids:ids()});if(!r)return false;clip={page,n:0};say(`${sels.length} 個を写しました。貼りたい頁を押してから「貼る」`);return true}
 function paste(){if(!V.clip||!clip)return;const near=cur==clip.page?10*++clip.n:0,[dx,dy]=toPage(near*zoom,near*zoom);op('clip.paste',{page:cur,dx,dy})}
-const remove=()=>sels.length==1?(sels[0].par?op('para.delete',{sid:sels[0].sid,para:sels[0].para}):sels[0].id?op('item.delete',{id:sels[0].id}):op('word.delete',{...sels[0]})):op('group.delete',{words:words(),ids:ids()});
+const remove=()=>sels.length==1?(sels[0].par?op('para.delete',{sid:sels[0].sid,para:sels[0].para}):sels[0].id?op('item.delete',{id:sels[0].id}):op('word.delete',{...sels[0]})):(selF().length?confirm(`文字の枠 ${selF().length} つを、中の文字ごと消します（元に戻せます）`):true)&&op('group.delete',{words:words(),ids:ids(),paras:pars()});
 // ---- 右の欄
 const Bt=(t,f,o={})=>E('button',{textContent:t,onclick:f,...o}),H3=t=>E('h3',{},t),Hint=t=>E('p',{className:'hint'},t),Row=(...k)=>E('div',{className:'row'},...k);
 const num=(l,v,f,st=.5)=>E('label',{},l,E('input',{type:'number',step:st,value:v,onchange:x=>x.target.value!==''&&f(+x.target.value)}));
@@ -322,7 +328,7 @@ function side(){
     if(k=='text')s.append(Hint('枠の上の丸をつかむか矢印キーで、枠ごと動きます。角の四角で大きさが変わります。何もない所を2回押すと、そこに文字を置けます。'),
       E('label',{className:'chk'},E('input',{type:'checkbox',checked:keepText,onchange:x=>keepText=x.target.checked}),'枠の大きさを変えても、文字を今の場所に残す'));
     s.append(Row(...(k=='text'?[Bt('文章を書く',()=>edOpen(e.dataset.story))]:[]),Bt(k=='text'?'枠を中の文字ごと消す':'消す',()=>op('item.delete',{id}))));
-  }else if(!panel)s.append(H3('使い方'),Hint('文字を足す：上の「文字を足す」を押してから、足したい所を押します。何もない所を2回押しても足せます。'),Hint('語・写真・囲みを押して選び、なぞって動かします。語を2回押すと文字を直せます。'),Hint('文章を書く：上の「文章を書く」を押すと、本文を広い欄で続けて書けます。段落を2回押しても開きます。'),Hint('折り返して流れる本文は、段落を押すと右の欄で直せます。'),Hint('スタイル：上の「スタイル」を押すと、登録と直しができます。'),Hint('いくつも選ぶ：Shift を押しながら押すか、何もない所からなぞって囲みます。'));
+  }else if(!panel)s.append(H3('使い方'),Hint('文字を足す：上の「文字を足す」を押してから、足したい所を押します。何もない所を2回押しても足せます。'),Hint('語・写真・囲みを押して選び、なぞって動かします。語を2回押すと文字を直せます。'),Hint('文章を書く：上の「文章を書く」を押すと、本文を広い欄で続けて書けます。段落を2回押しても開きます。'),Hint('折り返して流れる本文は、段落を押すと右の欄で直せます。'),Hint('スタイル：上の「スタイル」を押すと、登録と直しができます。'),Hint('いくつも選ぶ：Shift を押しながら押すか、何もない所（流れる本文では字の上からでもよい）からなぞって囲みます。まとめて動かす・スタイルを付けることができます。'));
   if(V.over)s.append(E('p',{style:'color:#a61e1e;font-weight:bold'},`枠からあふれた字が ${V.over} 字ある見込みです`));
   if(V.readonly)s.append(Hint(`流れる本文が ${V.readonly} 段落あります。押すと段落ごとに直せます。折り返しの位置は見込みで、本番は InDesign が決めます。`));
   s.append(H3('直しの案（Claude などが作った JSON）'),Row(Bt('案を読み込む',()=>pickFile('.json',async f=>{try{call('plan',{plan:JSON.parse(await f.text())})}catch(e){say('案のファイルを読めません',true)}}))));
@@ -349,16 +355,52 @@ let STY=null,SFM=null,STAB='p';                              // 一覧、開い�
 const styNm=n=>(n||'').replace('$ID/NormalParagraphStyle','基本段落').replace('$ID/',''),styColors=v=>Object.entries(V.colors).filter(([k])=>!/Registration/.test(k)).map(([k,c])=>E('option',{value:k,selected:k==v,style:`border-left:14px solid ${c}`},k.replace('Color/','').replace(/^C=(\d+) M=(\d+) Y=(\d+) K=(\d+)$/,'C$1 M$2 Y$3 K$4')));
 const JUS=[['LeftJustified','両端（最後の行は頭）'],['LeftAlign','行の頭'],['CenterAlign','中央'],['RightAlign','行の末尾'],['FullyJustified','両端（最後の行も）'],['CenterJustified','両端（最後の行は中央）'],['RightJustified','両端（最後の行は末尾）'],['ToBindingSide','綴じの側'],['AwayFromBindingSide','綴じの反対側']];
 const KEN=[['None','付けない'],['KentenSesameDot','ゴマ ﹅'],['KentenWhiteSesameDot','白ゴマ ﹆'],['KentenBlackCircle','黒丸 ●'],['KentenWhiteCircle','白丸 ○'],['KentenSmallBlackCircle','小さい黒丸 •'],['KentenSmallWhiteCircle','小さい白丸 ◦'],['KentenBlackTriangle','黒三角 ▲'],['KentenWhiteTriangle','白三角 △'],['KentenBullseye','二重丸 ◎'],['KentenFisheye','蛇の目 ◉']];
-async function styLoad(){const r=await ask('styles');if(r){STY=r;side()}}
+async function styLoad(){const r=await ask('styles');if(!r)return;STY=r;if(SRC&&SRC.list){const q=await ask('src_list');if(q&&SRC)srcSet(q)}side()}
 async function styFonts(){if(!STY){const r=await ask('styles');if(!r)return false;STY=r}return true}
 async function styOpen(c,a,at){                              // 右の欄に、登録（look）か直し（style）の欄を開く
   const d=await ask(c,a);if(!d||!await styFonts())return;panel='style';SFM=styForm(d,at||null,()=>{SFM=null;side()});draw();$('#sn')?.focus()}
+// ほかの誌面（IDML）のスタイルを取り込む。SRC は、選んだファイルのスタイルの一覧
+let SRC=null;
+const ST={new:'新しい',same:'同じものがある',diff:'同じ名前で中身が違う'};
+function srcSet(r){const on=SRC&&SRC.name==r.name?SRC.on:new Map();SRC={...SRC,...r,on:new Map([...on].filter(([k])=>r.list.some(x=>x.kind+x.n==k&&x.state!='same')))}}
+async function srcOpen(){const r=await ask('src_files');if(r){SRC={files:r.files,on:new Map()};side()}}
+const srcLoad=(c,a,raw)=>line(async()=>{const r=await send(c,a,raw);if(r.error){say(r.error,true);return}srcSet(r);side()});
+function srcBox(s){
+  s.append(H3('ほかの誌面から取り込む'));
+  const pick=Bt(SRC.list?'別のファイルを選ぶ…':'ファイルを選ぶ…',()=>pickFile('.idml',f=>srcLoad('src_upload',f,f.name))),no=Bt('やめる',()=>{SRC=null;side()});
+  if(!SRC.list){s.append(Hint('スタイルを持って来たい IDML を選びます。そのファイルは読むだけで、変わりません。'),Row(pick,no));
+    if(SRC.files.length)s.append(E('b',{},window.WEB?'控えから選ぶ':'手元のファイルから選ぶ'),E('div',{className:'files list',style:'padding:4px 6px'},...SRC.files.map(f=>E('button',{textContent:f.name,onclick:()=>srcLoad('src_open',{path:f.path})}))));return}
+  const key=x=>x.kind+x.n,cnt=E('span'),box=E('div'),go=Bt('取り込む',()=>run(),{id:'srgo'}),upd=()=>{cnt.textContent=`${SRC.on.size} 個を選んでいます`;go.disabled=!SRC.on.size;box.replaceChildren()};
+  const row=x=>{const how=x.state=='diff'?E('select',{title:'同じ名前のスタイルがあるときの入れ方',onchange:e=>{SRC.on.set(key(x),{kind:x.kind,name:x.n,how:e.target.value});cb.checked=true;upd()}},E('option',{value:'rename'},'別の名前で入れる'),E('option',{value:'replace'},'今のものを置きかえる')):null,was=SRC.on.get(key(x));if(how&&was)how.value=was.how;
+    const cb=E('input',{type:'checkbox',checked:!!was,disabled:x.state=='same',ariaLabel:styNm(x.n),onchange:e=>{e.target.checked?SRC.on.set(key(x),{kind:x.kind,name:x.n,how:how?how.value:'add'}):SRC.on.delete(key(x));upd()}});
+    return E('div',{className:'sr'+(x.state=='same'?' off':'')},cb,E('div',{},E('span',{className:'k '+x.state},ST[x.state]),E('b',{},styNm(x.n)),E('small',{},[x.desc,x.used?x.used+' か所で使用':''].filter(Boolean).join('　')),...(x.diff?[E('small',{},'今 → 取り込む側：'+(x.diff.length>5?x.diff.slice(0,5).join('、')+` ほか ${x.diff.length-5}`:x.diff.join('、')))]:[])),...(how?[how]:[]))};
+  const some=(f,t)=>Bt(t,()=>{SRC.list.forEach(x=>{if(f(x)&&!SRC.on.has(key(x)))SRC.on.set(key(x),{kind:x.kind,name:x.n,how:'add'})});side()});
+  s.append(E('p',{style:'margin:4px 0;overflow-wrap:anywhere'},'元：',E('b',{},SRC.name)),Row(pick,no),Row(some(x=>x.state=='new'&&x.used,'使っている新しいものを全部選ぶ'),Bt('印を全部はずす',()=>{SRC.on.clear();side()})));
+  const L=SRC.list,blk=(k,t)=>{const A=L.filter(x=>x.kind==k),on=A.filter(x=>x.used),off=A.filter(x=>!x.used),open=off.some(x=>SRC.on.has(key(x)));if(!A.length)return;
+    s.append(E('b',{},t),...(on.length?[E('div',{className:'list'},...on.map(row))]:[]),...(off.length?[E('details',{open},E('summary',{},`元の誌面で使っていないもの（${off.length}）`),E('div',{className:'list'},...off.map(row)))]:[]))};
+  blk('p','段落スタイル');blk('c','文字スタイル');
+  const names=P=>P.length>6?P.slice(0,6).join('・')+` ほか ${P.length-6}`:P.join('・');
+  async function run(force){
+    const picks=[...SRC.on.values()];go.disabled=true;
+    if(!force){const t=await ask('src_try',{picks,grow});go.disabled=false;if(!t)return;const w=t.with,D=[],P=t.pages;
+      if(t.paras)D.push(E('b',{},`今の誌面の ${t.paras} 段落の見え方が変わります`+(P.length?`（${P.length>8?P.slice(0,8).join('・')+' ほか '+P.length:P.join('・')} 頁）`:'')));
+      if(t.other)D.push(E('div',{},`ほかに、表の中や柱など ${t.other} 段落にも響きます。`));
+      if(t.kin)D.push(E('div',{},`置きかえるものを元にしているスタイル ${t.kin} 個も変わります。`));
+      if(t.p1!=t.p0)D.push(E('div',{},`頁が ${t.p0} から ${t.p1} に増えます。`));
+      if(t.o1>t.o0)D.push(E('div',{style:'color:#a61e1e;font-weight:bold'},`枠からあふれる字が ${t.o1} 字になります。`));
+      const M=[...(w.styles.length?[`元になるスタイル（${names(w.styles.map(styNm))}）`]:[]),...(w.chars.length?[`文字スタイル（${names(w.chars.map(([a,b])=>a==b?a:a+'→'+b))}）`]:[]),...(w.colors.length?[`色（${names(w.colors.map(([a,b])=>a==b?a:a+'→'+b))}）`]:[]),...(w.fonts.length?[`書体の名前（${names(w.fonts)}）`]:[]),...(w.maps.length?['禁則・言語などの設定']:[])];
+      if(M.length)D.push(E('div',{},'一緒に入るもの：'+M.join('、')));
+      if(D.length){box.replaceChildren(E('div',{className:'warn'},...D,Row(Bt('このとおり取り込む',()=>run(true),{id:'sryes'}),Bt('選び直す',()=>box.replaceChildren()))));box.scrollIntoView({block:'nearest'});return}}
+    const r=await call('src_do',{picks,grow});go.disabled=false;if(!r)return;SRC=null;STAB=picks.some(x=>x.kind=='p')?'p':'c';side();say('取り込みました\n'+r.log[r.log.length-1])}
+  s.append(E('div',{style:'position:sticky;bottom:-12px;background:#fff;border-top:1px solid #ccd3d8;padding:6px 0 12px'},cnt,box,Row(go)));upd();
+  s.append(Hint('取り込んだスタイルの見え方は、元の誌面と同じになります。書体そのものは運べないので、この PC に無い書体は別の書体で見えます。'))}
 function styBox(s){
   if(SFM){s.append(...SFM);return}
+  if(SRC){srcBox(s);return}
   const T=(k,t)=>Bt(t,()=>{STAB=k;side()},{className:STAB==k?'on':''}),p=sels.length==1&&sels[0].par?sels[0]:null;
   s.append(H3('スタイル'),Row(T('p','段落スタイル'),T('c','文字スタイル')));if(!STY){s.append(Hint('読んでいます…'));return}
   s.append(Row(Bt('新しく登録する',()=>{SFM=styForm({kind:STAB,name:'',values:{},base:STAB=='p'?STY.p[0]?.n||'':'',blank:true},null,()=>{SFM=null;side()});side();$('#sn')?.focus();$('#sb')?.onchange({target:$('#sb')})}),
-    ...(STAB=='p'&&p?[Bt('選んだ段落の見た目で登録する',()=>styOpen('look',{kind:'p',sid:p.sid,para:p.para},{sid:p.sid,para:p.para}))]:[])),
+    Bt('ほかの誌面から取り込む',srcOpen,{title:'ほかの IDML のスタイルを、この誌面に持って来ます'}),...(STAB=='p'&&p?[Bt('選んだ段落の見た目で登録する',()=>styOpen('look',{kind:'p',sid:p.sid,para:p.para},{sid:p.sid,para:p.para}))]:[])),
     Hint(STAB=='p'?'段落ぜんたいの形です。誌面の段落を押してから「選んだ段落の見た目で登録する」を押すと、今の見た目がそのまま入ります。':'段落の中の、一部の字だけに付ける形です。付けるのは、語を選んだときの右の欄か「文章を書く」の画面です。'));
   const row=x=>E('div',{className:'sl'},E('span',{},styNm(x.n)),E('small',{},x.used?x.used+' か所':''),E('span',{},Bt('直す',()=>styOpen('style',{kind:STAB,name:x.n})),...(x.used||x.n.startsWith('$ID/')?[]:[' ',Bt('消す',()=>op('style.delete',{kind:STAB,name:x.n}))]))),L=STY[STAB],on=L.filter(x=>x.used),no=L.filter(x=>!x.used);
   s.append(E('div',{className:'list'},...on.map(row)));if(no.length)s.append(E('details',{},E('summary',{},`使っていないスタイル（${no.length}）`),E('div',{className:'list'},...no.map(row))))}
@@ -435,14 +477,29 @@ function addAt(ev){
   putBox(f,ev)}
 // いくつも選んだとき
 function many(s){
-  const W=words(),I=ids(),n=sels.length,A=(t,how,o)=>Bt(t,()=>op('items.align',{ids:I,how}),o),ax=flat();
-  s.append(H3(`${n} 個を選んでいます`),Hint('はじめに選んだもの（濃い色）に、ほかをそろえます。なぞるか矢印キーで、まとめて動きます。'));
-  if(I.length>1)s.append(E('b',{},'写真・囲み'),Row(A('上をそろえる',side4(0,-1)),A('下をそろえる',side4(0,1)),A('左をそろえる',side4(-1,0)),A('右をそろえる',side4(1,0)),
+  const W=words(),I=ids(),P=pars(),F=selF(),n=sels.length,A=(t,how,o={})=>Bt(t,()=>op('items.align',{ids:I,how}),/^[wh]$/.test(how)&&F.length?{...o,disabled:true}:o),ax=flat();
+  const isF=x=>x.id&&nodeOf(x).dataset.kind=='text',KD=[['語',x=>!x.id&&!x.par],['段落',x=>x.par],['文字の枠',isF],['写真・囲み',x=>x.id&&!isF(x)]].map(([t,f])=>[t,sels.filter(f)]).filter(([,L])=>L.length);
+  s.append(H3(`${n} 個を選んでいます`),KD.length>1?E('p',{className:'row',id:'kd'},...KD.map(([t,L])=>Bt(`${t} ${L.length}`,()=>{sels=L;mark();refreshBar();side()},{title:`${t}だけを選ぶ`}))):E('p',{},`${KD[0][0]} ${n}`),
+    Hint((KD.length>1?'上のボタンで、その種類だけを選び直せます。':'')+(W.length+I.length?'選んだもののどれかをつかんでなぞるか矢印キーで、まとめて動きます。':'段落の場所は本文の並びで決まります。場所を動かすときは、文字の枠ごと囲んで選びます。')+(W.length&&F.length?'枠の中の語は、枠と一緒に動きます。':'')+(W.length>1||I.length>1?'そろえるときは、はじめに選んだもの（濃い色）に合わせます。':'')));
+  if(W.length||P.length)looks(s,W,P);
+  if(I.length>1)s.append(E('b',{},F.length?'写真・囲み・文字の枠':'写真・囲み'),Row(A('上をそろえる',side4(0,-1)),A('下をそろえる',side4(0,1)),A('左をそろえる',side4(-1,0)),A('右をそろえる',side4(1,0)),
     A('左右の中心',ax?'cx':'cy',{title:'縦の中心線にそろえる'}),A('上下の中心',ax?'cy':'cx',{title:'横の中心線にそろえる'}),A('幅を同じに',ax?'w':'h',{title:'写真は縦横の比を保って大きさを変えます'}),A('高さを同じに',ax?'h':'w',{title:'写真は縦横の比を保って大きさを変えます'}),
     A('横に等間隔',ax?'dx':'dy',{disabled:I.length<3}),A('縦に等間隔',ax?'dy':'dx',{disabled:I.length<3})));
   if(W.length>1)s.append(E('b',{},'語'),Row(Bt('語の頭をそろえる',()=>op('words.align',{words:W,how:'head',carry})),Bt('語の末尾をそろえる',()=>op('words.align',{words:W,how:'tail',carry}))));
-  const e=sels.map(nodeOf),pg=new Set(e.map(x=>x.closest('.p').dataset.page)),r=()=>({page:+[...pg][0],rect:union(e.map(x=>x.classList.contains('w')?wordRect(x,.22):itemRect(x)))});
-  s.append(E('b',{},'まとめて'),Row(...(pg.size==1?[Bt('まとめて囲む',()=>op('box.add',r())),Bt('まとめて網を敷く',()=>op('shade.add',r()))]:[]),Bt('写す',copy),Bt('まとめて消す',remove)));
+  const e=sels.filter(x=>!x.par).map(nodeOf),pg=new Set(e.map(x=>x.closest('.p').dataset.page)),r=()=>({page:+[...pg][0],rect:union(e.map(x=>x.classList.contains('w')?wordRect(x,.22):itemRect(x)))});
+  s.append(E('b',{},'まとめて'),Row(...(pg.size==1?[Bt('まとめて囲む',()=>op('box.add',r())),Bt('まとめて網を敷く',()=>op('shade.add',r()))]:[]),Bt('写す',copy,{disabled:!canCopy()}),Bt('まとめて消す',remove)));
+}
+// いくつも選んだときの、スタイルと書式
+function looks(s,W,P){
+  const fmt=v=>keepSel(op('char.formats',{words:W,paras:P,values:v})),D=sels.filter(x=>!x.id).map(x=>nodeOf(x).dataset),ps=P.length?[...new Set(sels.filter(x=>x.par).map(x=>nodeOf(x).dataset.style))]:[];
+  const one=k=>{const v=new Set(D.map(d=>d[k]));return !P.length&&v.size==1?[...v][0]:null},cs=one('cs'),z=one('size'),pick0=t=>E('option',{value:'\u0001',disabled:true,selected:true},t);
+  s.append(E('b',{},'スタイルと書式'));
+  if(P.length)s.append(E('label',{},`段落スタイル（${P.length} 段落）`,E('select',{id:'mps',onchange:x=>keepSel(op('para.styles',{paras:P,style:x.target.value}))},...(ps.length>1?[pick0('（いろいろ）')]:[]),...[...new Set([...ps,...V.styles])].map(n=>E('option',{value:n,selected:ps.length==1&&n==ps[0]},styNm(n))))));
+  s.append(E('label',{},'文字スタイル',E('select',{id:'mcs',onchange:x=>fmt({style:x.target.value})},...(cs===null?[pick0('選ぶ…')]:[]),E('option',{value:'',selected:cs===''},'なし'),...V.cstyles.map(n=>E('option',{value:n,selected:n===cs},n)))),
+    E('label',{},'大きさ pt',E('input',{type:'number',id:'mz',step:.5,value:z??'',placeholder:'いろいろ',onchange:x=>x.target.value!==''&&fmt({PointSize:+x.target.value})})),
+    E('label',{},'色',E('select',{id:'mcl',onchange:x=>fmt({FillColor:x.target.value})},pick0('選ぶ…'),...styColors())),
+    Row(Bt('太字',()=>fmt({bold:true})),Bt('太字をやめる',()=>fmt({bold:false})),Bt('傍点',()=>fmt({kenten:true})),Bt('傍点をやめる',()=>fmt({kenten:false})),...(W.length?[]:[Bt('書式を外す',()=>fmt({clear:true}),{title:'段落の中の字を、段落スタイルのとおりに戻します'})])));
+  if(W.length&&P.length)s.append(Hint('段落スタイルは段落に、文字スタイルと書式は語と段落の両方に付きます。'));
 }
 // 探す・置きかえる
 async function search(){if(!FIND.q)return;const r=await ask('find',{q:FIND.q});if(!r)return;FIND.hits=r.hits;FIND.cell=r.cell;FIND.on=new Set(r.hits.map((h,i)=>h.ok?i:-1).filter(i=>i>=0));side()}
@@ -477,7 +534,7 @@ function photo(f){pickFile('.jpg,.jpeg,.png,.pdf',async x=>f({data:await b64(x),
 addEventListener('dragover',ev=>{if([...ev.dataTransfer.types].includes('Files'))ev.preventDefault()});
 addEventListener('drop',async ev=>{
   const f=ev.dataTransfer.files[0];if(!f)return;ev.preventDefault();if(!V)return;
-  if(/\.idml$/i.test(f.name)){if(!V.open||!V.dirty||confirm('保存していない直しがあります。別のファイルを開きますか')){turn=null;first=true;call('upload',f,f.name)}return}
+  if(/\.idml$/i.test(f.name)){if(SRC&&ev.target.closest?.('#side')){srcLoad('src_upload',f,f.name);return}if(!V.open||!V.dirty||confirm('保存していない直しがあります。別のファイルを開きますか')){turn=null;first=true;call('upload',f,f.name)}return}
   if(!V.open||!/\.(jpe?g|png|pdf)$/i.test(f.name)){say(V.open?'置けるのは jpg・png・pdf です':'先に IDML を開いてください',true);return}
   const on=ev.target.closest('.f[data-kind=photo]:not(.master)'),pg=ev.target.closest('.p');if(!pg){say('頁の上に落としてください',true);return}
   const d={data:await b64(f),name:f.name};
@@ -508,9 +565,9 @@ $('#main').addEventListener('mousedown',ev=>{
   if(h){G={t:'size',f:h.closest('.f'),h,...at};return}
   if(mv){G={t:'item',f:mv.closest('.f'),...at};return}
   const u=under(ev),e=u.w||u.it;
+  if(!ev.shiftKey&&sels.length>1&&canCopy()){const on=x=>x&&sels.some(s=>same(s,selOf(x))),q=e?on(e)&&e:on(u.pl)?u.pl:on(u.text)&&u.text;if(q){G={t:'multi',e:q,f:null,...at};return}}   // 選んだものの上からなぞると、まとめて動く
   if(!e){G={t:'band',f:u.text,pl:u.pl,...at,add:ev.shiftKey};return}
   if(ev.shiftKey){pick(e,true);return}
-  if(sels.length>1&&sels.some(s=>same(s,selOf(e)))){G={t:'multi',e,f:u.w?u.text:null,...at};return}
   pick(e);G=u.w?{t:'word',w:e,f:u.text,...at}:{t:'item',f:e,...at};if(!u.w)G.snap=lines(e);
 });
 // そろえる目安：同じ頁のほかの枠の端と中心、頁の中心
@@ -535,24 +592,27 @@ addEventListener('mousemove',ev=>{
       G.st=st;move([G.w],0,st-d.start)}
     else{G.dx=-lx;move([...G.f.querySelectorAll(`.w[data-para="${d.para}"]`)],lx,0)}}
   if(G.t=='multi'){
-    const N=sels.map(nodeOf),W=N.filter(e=>e.classList.contains('w'));let q=[px,py];G.go={along:0,across:0};
-    if(W.length){const f=G.f||W[0].closest('.f'),m=mat(f),[lx,ly]=toLocal(f,px,py);G.ax=G.ax||(Math.abs(ly)>=Math.abs(lx)?'y':'x');
+    const N=sels.filter(s=>s.id).map(nodeOf),W=freeW();let q=[px,py];G.go={along:0,across:0};
+    if(W.length){const f=(W.includes(G.e)?G.e:W[0]).closest('.f'),m=mat(f),[lx,ly]=toLocal(f,px,py);G.ax=G.ax||(Math.abs(ly)>=Math.abs(lx)?'y':'x');
       if(G.ax=='y'){G.go.along=ly;q=[m[2]*ly,m[3]*ly];move(W,0,ly)}
       else{G.go.across=-lx;q=[m[0]*lx,m[1]*lx];move(W.flatMap(w=>[...w.closest('.f').querySelectorAll(`.w[data-para="${w.dataset.para}"]`)]),lx,0)}}
-    N.filter(e=>!e.classList.contains('w')).forEach(f=>slide(f,...q));Object.assign(G.go,{dx:q[0],dy:q[1]})}
+    N.forEach(f=>slide(f,...q));Object.assign(G.go,{dx:q[0],dy:q[1]})}
 });
 const move=(ws,x,y)=>ws.forEach(w=>{w.style.cssText=`position:absolute;left:${x}px;top:${y}px`});
-const group=g=>op('group.move',{words:words(),ids:ids(),...g,carry});
-function band(b,add){                                       // 囲んだ中の語（中心）と枠（全体）を選ぶ
-  const L=[];document.querySelectorAll('#main .w').forEach(w=>{const i=[...w.querySelectorAll('i')];if(!i.length)return;const p=i[0].getBoundingClientRect(),q=i[i.length-1].getBoundingClientRect(),x=(Math.min(p.left,q.left)+Math.max(p.right,q.right))/2,y=(Math.min(p.top,q.top)+Math.max(p.bottom,q.bottom))/2;if(x>b[0]&&x<b[2]&&y>b[1]&&y<b[3])L.push(selOf(w))});
-  document.querySelectorAll('#main .f:not(.master)').forEach(f=>{if(f.dataset.kind=='text')return;const r=f.getBoundingClientRect();if(r.left>=b[0]&&r.right<=b[2]&&r.top>=b[1]&&r.bottom<=b[3])L.push(selOf(f))});
+const group=g=>keepSel(op('group.move',{words:words(),ids:ids(),...g,carry}));
+function band(b,add){                                       // 囲んだ中の語（中心）・段落（字が1つでも入れば）・枠（全体）を選ぶ
+  const L=[],T=[],seen=new Set();document.querySelectorAll('#main .w').forEach(w=>{const i=[...w.querySelectorAll('i')];if(!i.length)return;const p=i[0].getBoundingClientRect(),q=i[i.length-1].getBoundingClientRect(),x=(Math.min(p.left,q.left)+Math.max(p.right,q.right))/2,y=(Math.min(p.top,q.top)+Math.max(p.bottom,q.bottom))/2;if(x>b[0]&&x<b[2]&&y>b[1]&&y<b[3])L.push(selOf(w))});
+  document.querySelectorAll('#main .f:not(.master)').forEach(f=>{const r=f.getBoundingClientRect();if(r.right<b[0]||r.left>b[2]||r.bottom<b[1]||r.top>b[3])return;
+    f.querySelectorAll('.pl').forEach(p=>{const k=p.dataset.sid+'|'+p.dataset.para;if(!seen.has(k)&&[...p.querySelectorAll('i,u')].some(i=>{const q=i.getBoundingClientRect(),x=(q.left+q.right)/2,y=(q.top+q.bottom)/2;return x>b[0]&&x<b[2]&&y>b[1]&&y<b[3]})){seen.add(k);L.push(selOf(p))}});
+    if(r.left>=b[0]&&r.right<=b[2]&&r.top>=b[1]&&r.bottom<=b[3])(f.dataset.kind=='text'?T:L).push(selOf(f))});
+  L.push(...T);
   sels=add?[...sels,...L.filter(x=>!sels.some(s=>same(s,x)))]:L;mark();refreshBar();side()}
 addEventListener('mouseup',ev=>{
   const g=G;G=null;if(!g)return;
   if(g.t=='rect'){g.g.remove();const k=tool;tool=null;if(!g.r||g.r[2]-g.r[0]<3||g.r[3]-g.r[1]<3){draw();if(k=='text')addAt(ev);return}const page=+g.pg.dataset.page,rect=g.r;
     if(k=='text'){draw();addBox(page,rect);return}
     if(k=='photo'){draw();photo(d=>op('photo.add',{page,rect,...d}))}else op(k+'.add',{page,rect});return}
-  if(g.t=='band'){$('#band').style.display='none';if(g.on)band(g.b,g.add);else if(g.pl)pick(g.pl);else if(!g.add){sels=g.f?[selOf(g.f)]:[];mark();refreshBar();side()}return}
+  if(g.t=='band'){$('#band').style.display='none';if(g.on)band(g.b,g.add);else if(g.pl)pick(g.pl,g.add);else if(!g.add){sels=g.f?[selOf(g.f)]:[];mark();refreshBar();side()}return}
   if(!g.on){if(g.t=='multi')pick(g.e);return}
   if(g.t=='item'){const a={id:g.f.dataset.id,dx:g.d[0],dy:g.d[1]};g.f.dataset.kind=='text'?op('frame.move',{...a,carry}):op('item.move',a)}
   if(g.t=='size'){const p=local2rect(g.f,...g.r),q=itemRect(g.f),a={id:g.f.dataset.id,left:p[0]-q[0],top:p[1]-q[1],right:p[2]-q[2],bottom:p[3]-q[3]};g.f.dataset.kind=='text'?op('frame.resize',{...a,keep:keepText}):op('item.resize',a)}
@@ -580,8 +640,8 @@ addEventListener('keydown',async ev=>{
   if(k=='escape'){tool=null;sels=[];draw()}
   if(!sels.length)return;const D={arrowup:[0,-1],arrowdown:[0,1],arrowleft:[-1,0],arrowright:[1,0]}[k],n=ev.shiftKey?5:.5;
   if(k=='delete'){ev.preventDefault();remove()}
-  if(!D||sels[0].par)return;ev.preventDefault();if(busy)return;const[px,py]=toPage(D[0]*n*zoom,D[1]*n*zoom),s=sels[0],e=nodeOf(s);
-  if(sels.length>1){const w=sels.find(x=>!x.id),g={along:0,across:0,dx:px,dy:py};if(w){const[lx,ly]=toLocal(nodeOf(w).closest('.f'),px,py);Math.abs(ly)>Math.abs(lx)?g.along=ly:g.across=-lx}group(g)}
+  if(!D||!canCopy())return;ev.preventDefault();if(busy)return;const[px,py]=toPage(D[0]*n*zoom,D[1]*n*zoom),s=sels[0],e=nodeOf(s);
+  if(sels.length>1){const w=freeW()[0],g={along:0,across:0,dx:px,dy:py};if(w){const[lx,ly]=toLocal(w.closest('.f'),px,py);Math.abs(ly)>Math.abs(lx)?g.along=ly:g.across=-lx}group(g)}
   else if(s.id)e.dataset.kind=='text'?op('frame.move',{id:s.id,dx:px,dy:py,carry}):op('item.move',{id:s.id,dx:px,dy:py});
   else{const[lx,ly]=toLocal(e.closest('.f'),px,py);Math.abs(ly)>Math.abs(lx)?op('word.move',{...s,start:Math.max(0,+e.dataset.start+ly),carry}):op('col.move',{sid:s.sid,para:s.para,d:-lx,carry})}
 });

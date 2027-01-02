@@ -484,20 +484,20 @@ class Sutairu:
                 if n and q > k:
                     self._settle()                                # 前の行を書き直したので、今の位置を読み直す
                     c = self.cols[sid][q]
-                n += self._char_placed(sid, c, s, e, values)
+                n += self._char_placed(sid, c, range(s, e), values)
             else:
                 n += self._char_flow(sid, c, s, e, values)
         if not n:
             raise IdmlError("書式を付ける字を選ぶ")
         return word.replace("\ufffc", ""), n
 
-    def _char_placed(self, sid, c, s, e, values):
-        """1行ずつ置いた行：語の場所を守って書き直す。"""
+    def _char_placed(self, sid, c, on, values):
+        """1行ずつ置いた行：語の場所を守って書き直す。on は字の番号の集まり。"""
         ws = self._model(sid, c)
         self._mark_joins(c, ws)
         hit = []
         for w, v in zip(ws, c["words"]):
-            hit += [(w, q) for q, x in zip(w["chars"], v["idx"]) if s <= x < e]
+            hit += [(w, q) for q, x in zip(w["chars"], v["idx"]) if x in on]
         if not hit:
             return 0
         rubied = {id(q[1]) for _, q in hit if q[1] is not None and q[1].get("RubyFlag", "0") != "0"}
@@ -569,18 +569,61 @@ class Sutairu:
             _remove(b)
             return Sutairu._tidy(a)
 
+    def op_char_formats(self, values, words=(), paras=()):
+        """選んだ語 [[本文, 行, 語], ...] と段落 [[本文, 段落], ...] の、全部の字の書式を一度に変える。values は char.format と同じ。"""
+        if not values:
+            raise IdmlError("書式を決める")
+        n, last, P = 0, None, self._by_para(words)
+        whole = {(s, int(p)) for s, p in paras}
+        for s, p in sorted(whole | set(P)):
+            if not 0 <= p < len(self.cols.get(s, ())):
+                raise IdmlError("段落がない")
+            c = self.cols[s][p]
+            if not c["ok"]:
+                try:
+                    n += self._char_flow(s, c, 0, len(c["text"]), values)
+                except IdmlError as e:
+                    raise IdmlError("段落「%s」：%s" % (c["text"].replace("\ufffc", "")[:12], e))
+                self._want_par(s, p)
+                continue
+            if last == s:
+                self._settle()                                    # 前の行を書き直したので、今の位置を読み直す
+                c = self.cols[s][p]
+            pick = range(len(c["words"])) if (s, p) in whole else sorted(P[s, p])
+            at = [c["words"][k]["start"] + .1 for k in pick]
+            keep = list(self.want)
+            n += self._char_placed(s, c, {i for k in pick for i in c["words"][k]["idx"]}, values)
+            self.want = keep + [(s, p, y) for y in at]
+            last = s
+        if not n:
+            raise IdmlError("書式を付ける字を選ぶ")
+        return "選んだ %d か所（%d 字）を %s" % (sum(map(len, P.values())) + len(whole), n, self._said(values))
+
+    def op_para_styles(self, paras, style):
+        """選んだ段落 [[本文, 段落], ...] の段落スタイルを、一度に変える。"""
+        L = sorted({(s, int(p)) for s, p in paras})
+        if not L:
+            raise IdmlError("段落を選ぶ")
+        for s, p in L:
+            self.op_para_style(s, p, style)
+        return "%d 段落のスタイルを「%s」に" % (len(L), style)
+
     def op_char_format(self, sid, a, b, values):
         """a=[段落, 字] から b=[段落, 字] までの字の書式を変える。
         values：bold・kenten（真偽）、clear（書式を外す）、style（文字スタイルの名前。空なら外す）と、初めに挙げた書式。"""
         if not values:
             raise IdmlError("書式を決める")
         word, n = self._char_run(sid, a, b, values)
+        return "「%s」（%d 字）を %s" % (word.replace("\n", "")[:12] + ("…" if len(word) > 12 else ""), n, self._said(values))
+
+    @staticmethod
+    def _said(values):
         t = []
         for k, v in values.items():
             t.append({"bold": "太字" if v else "太字をやめる", "kenten": "傍点" if v else "傍点をやめる", "clear": "書式を外す",
                       "style": "文字スタイル「%s」" % v if v else "文字スタイルを外す", "PointSize": "大きさ %s" % v, "FillColor": "色 %s" % str(v).split("/")[-1],
                       "AppliedFont": "書体 %s" % v}.get(k, None if k == "FontStyle" else "%s %s" % (LABEL.get(k, k), v)))
-        return "「%s」（%d 字）を %s" % (word.replace("\n", "")[:12] + ("…" if len(word) > 12 else ""), n, "・".join(x for x in t if x))
+        return "・".join(x for x in t if x)
 
     # ------------------------------------------------ 文章の画面に渡す、字の書式
     def face_runs(self, c):
@@ -656,4 +699,4 @@ class Sutairu:
         finally:
             self._load(keep[0])
             self.undo_, self.redo_, self.picked = keep[1:]
-        return dict(msg=msg, paras=len(hit), pages=names, other=other, kin=len(gone) - 1 if gone else 0, p0=p0, p1=p1, o0=o0, o1=o1)
+        return dict(msg=msg, paras=len(hit), pages=names, other=other, kin=max(0, len(gone) - (self.brought["replaced"] if op == "style.import" else 1)), p0=p0, p1=p1, o0=o0, o1=o1)

@@ -24,6 +24,7 @@ from matome import Matome
 from nagare import Nagare
 from peiji import Peiji, _n
 from sutairu import Sutairu
+from torikomi import Torikomi
 
 NOSTYLE = "CharacterStyle/$ID/[No character style]"
 MAX_UNDO = 200
@@ -39,8 +40,9 @@ def koz_on(on):
     kumi.adv.cache_clear()
     return bool(k)
 
+NOT_HEAD = ("RightAlign", "CenterAlign", "RightJustified", "CenterJustified", "ToBindingSide", "AwayFromBindingSide")
 
-class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou, Sutairu):
+class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou, Sutairu, Torikomi):
     def __init__(self, path):
         self.d = Idml(path)
         self.path = path
@@ -302,6 +304,10 @@ class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou, Sutairu):
                 csr(t, tpl, ov)
             y += wd
             prev = w
+        if ws and c["line"] and c["line"]["its"] and c["attr"].get("Justification") in NOT_HEAD:      # 末尾・中央そろえの行は、後ろの空きも残す（無くすと行ごとずれる）
+            edge = c["line"]["pos"][-1] + c["line"]["its"][-1].w
+            if edge - y > .05:
+                space(edge - y)
         big = max((float(o.get("PointSize") or a.get("PointSize", 12)) for w in ws for _, _, o, a in w["chars"]), default=0)
         if big < S - 0.01 and not any((e.findtext("Content") or "").strip() == "" and e.find("Content") is not None
                                       for e in psr.iter("CharacterStyleRange")) and ws:

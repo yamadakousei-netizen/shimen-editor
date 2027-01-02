@@ -3,9 +3,10 @@
 import byouga
 import sousa
 import tenken
+import torikomi
 from idml_core import IdmlError
 
-S = dict(doc=None, name="", koz=True, plan=[], saved=0)
+S = dict(doc=None, name="", koz=True, plan=[], saved=0, src=None)
 
 
 def open_(path, name, log=None):
@@ -14,7 +15,15 @@ def open_(path, name, log=None):
     d = sousa.Shimen(path)
     if log:
         d.log = list(log)
-    S.update(doc=d, name=name, plan=[], saved=-1 if log else 0)
+    S.update(doc=d, name=name, plan=[], saved=-1 if log else 0, src=None)
+
+
+def source(path, name):
+    """スタイルを取り込む元の IDML を開き、一覧を返す。"""
+    if S["doc"] is None:
+        raise IdmlError("ファイルを開いていない")
+    S["src"] = torikomi.open_source(path, name)
+    return S["doc"].style_source(S["src"])
 
 
 def view():
@@ -30,7 +39,7 @@ def view():
 def do(cmd, a):
     d = S["doc"]
     if cmd == "close":
-        S["doc"] = d = None
+        S["doc"] = d = S["src"] = None
     elif cmd != "view":
         if d is None:
             raise IdmlError("ファイルを開いていない")
@@ -59,6 +68,16 @@ def do(cmd, a):
             return d.look_get(**a)
         elif cmd == "style_try":
             return d.style_try(a["op"], **a["args"])
+        elif cmd.startswith("src_"):                     # ほかの誌面からの取り込み
+            if S["src"] is None:
+                raise IdmlError("取り込む元のファイルを、もう一度選ぶ")
+            if cmd == "src_list":
+                return d.style_source(S["src"])
+            args = dict(pack=S["src"].pack(a["picks"]), picks=a["picks"])
+            if cmd == "src_try":
+                t = d.style_try("style.import", **args)
+                return dict(t, **{"with": d.brought})
+            d.run("style.import", **args)
         elif cmd == "check":
             return dict(found=tenken.run(d))
         elif cmd == "undo":
