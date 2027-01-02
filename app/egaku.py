@@ -2,22 +2,32 @@
 import sys,os,base64,html,io
 from idml_yomu import *
 import kumi
+from sutairu import BOLD,fuchi
 def css_font(name): return kumi.font(name)[0]
 def esc(c): return html.escape(c)
 def span(ch,x,y,sz,font,col,vert,extra=''):
     return f'<i style="left:{x:.2f}px;top:{y:.2f}px;font:{sz:.2f}px/{sz:.2f}px \'{font}\';{"color:"+col+";" if col!="#000000" else ""}{extra}"{"" if vert else " class=h"}>{esc(ch)}</i>'
+KEN={'KentenSesameDot':'﹅','KentenWhiteSesameDot':'﹆','KentenBlackCircle':'●','KentenWhiteCircle':'○','KentenSmallBlackCircle':'•','KentenSmallWhiteCircle':'◦','KentenBlackTriangle':'▲','KentenWhiteTriangle':'△','KentenBullseye':'◎','KentenFisheye':'◉'}
+def thick(a,sz,col):
+    """太い書体・ふちどりの字を、太らせて見せる（画面では太い書体を持っていないため）"""
+    w=2*float(a['StrokeWeight']) if fuchi(a) else sz*.05 if BOLD.match(a.get('FontStyle') or '') else 0
+    return f'-webkit-text-stroke:{w:.2f}px {col};' if w else ''
 def draw(line,inner_w,vert,doc,yo=0):
     """1行を描く。縦組みは右端から、横組みは上から"""
     out=[]; S=line['size']; its=line['its']; runs={}; wa=[]
     for t,p in zip(its,line['pos']):
-        a=t.a; col=doc.colors.get(a.get('FillColor'),'#000000'); f=css_font(a.get('AppliedFont','')); sz=t.size; c=yo+line['y']+S/2
+        a=t.a; col=doc.colors.get(a.get('FillColor'),'#000000'); f=css_font(a.get('AppliedFont','')); sz=t.size; c=yo+line['y']+S/2; ex=thick(a,sz,col)
         if t.cls=='E' or t.ch in '　 \t\n': pass
         elif t.cls=='W': wa.append((t,p))
         elif vert:
             x=inner_w-c-sz/2+t.bs
             if t.tcy: out.append(f'<i class=h style="left:{x:.2f}px;top:{p+t.off:.2f}px;width:{sz:.2f}px;text-align:center;font:{sz:.2f}px/{sz:.2f}px \'{f}\'">{esc(t.ch)}</i>')
-            else: out.append(span(t.ch,x,p+t.off,sz,f,col,True))
-        else: out.append(span(t.ch,p+t.off,c-sz/2-t.bs,sz,f,col,False))
+            else: out.append(span(t.ch,x,p+t.off,sz,f,col,True,ex))
+        else: out.append(span(t.ch,p+t.off,c-sz/2-t.bs,sz,f,col,False,ex))
+        m=KEN.get(a.get('KentenKind'))
+        if m and t.cls not in 'EWT' and t.ch.strip():   # 傍点：縦組みは右、横組みは上
+            q=sz/2; mid=p+t.off+(sz if t.cls in 'OXPMC' and not t.tcy else t.w)/2-q/2
+            out.append(span(m,inner_w-c+sz/2+t.bs,mid,q,f"{f}','Yu Mincho",col,True) if vert else span(m,mid,c-sz/2-t.bs-q,q,f"{f}','Yu Mincho",col,False))
         if t.ruby:
             runs.setdefault(t.rid if t.cls!='E' else (t.rid,t.pi),[]).append((t,p))
     k=0

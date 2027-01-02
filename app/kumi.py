@@ -40,6 +40,8 @@ def items(para,base,vertical):
     out=[]; cs=para['chars']; i=0; n=len(cs)
     while i<n:
         ch,a=cs[i]; it=It(); it.a=a; sz=a.get('PointSize',12); it.size=sz; it.pi=base+i; it.tr=a.get('Tracking',0)/1000*sz; it.tcy=False; it.off=0; it.lead=lead_of(a); it.bs=a.get('BaselineShift',0) or 0
+        if ch!=EN and a.get('Position') in('Superscript','Subscript'):   # 上付き・下付き：58.3% に縮めて 33.3% ずらす
+            up=a['Position']=='Superscript'; it.bs+=sz*((.333 if up else -.333) if vertical else (.175 if up else -.49)); sz*=.583; it.size=sz
         it.ruby=a.get('_ruby'); it.rid=a.get('_id'); it.sc=(a.get('VerticalScale',100) if vertical else a.get('HorizontalScale',100))/100
         it.ch=ch
         if a.get('Warichu')=='true':   # 割注：2字（上の行・下の行）で1つの升にして、行をまたげるようにする

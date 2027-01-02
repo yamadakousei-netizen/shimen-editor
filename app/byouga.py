@@ -11,7 +11,9 @@ import tempfile
 
 import kumi
 from egaku import draw
+from idml_core import unesc
 from idml_yomu import PG, ap
+from sutairu import is_bold
 
 RAW = None                     # ブラウザ版だけ：写真の中身をそのまま渡す入れ物
 IMG = {}                       # 写真の中身の印 -> png
@@ -143,8 +145,9 @@ def story_text(s, it):
                 a0 = w["its"][note[0][0]].a if note else {}
                 x = iw - (line["y"] + line["size"] / 2) - w["size"] / 2 + w["shift"]
                 out.append('<b class=w data-sid="%s" data-para=%d data-word=%d data-start=%.3f data-end=%.3f data-x=%.3f data-size=%g '
-                           'data-shift=%g data-color="%s" data-text="%s" data-note="%s" data-char=%d data-dx=%g data-dy=%g>%s</b>' % (
-                               sid, c["para"], k, w["start"], w["end"], x, w["size"], w["shift"],
+                           'data-shift=%g data-from=%d data-to=%d data-bold=%d data-kenten=%d data-cs="%s" data-color="%s" data-text="%s" data-note="%s" data-char=%d data-dx=%g data-dy=%g>%s</b>' % (
+                               sid, c["para"], k, w["start"], w["end"], x, w["size"], w["shift"], w["idx"][0], w["idx"][-1] + 1, is_bold(w["its"][0].a), w["its"][0].a.get("KentenKind", "None") != "None",
+                               html.escape(unesc(w["its"][0].a.get("_cs") or ""), True),
                                html.escape(str(w["its"][0].a.get("FillColor", "")), True), html.escape(w["text"], True),
                                html.escape(note[0][1], True) if note else "", note[0][0] if note else 0,
                                a0.get("RubyXOffset", 0) or 0, a0.get("RubyYOffset", 0) or 0, draw(sub, iw, True, s.doc)))

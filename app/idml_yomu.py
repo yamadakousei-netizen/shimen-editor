@@ -82,7 +82,7 @@ class Doc:
                         if not cur['chars'] and not cur['tables']: cur['attr']=base
                     walk(c,p,base,{},None)
                 elif t=='CharacterStyleRange':
-                    a=dict(pl); a.update(s.style(c.get('AppliedCharacterStyle'))); a.update(own(c)); a['_id']=id(c)
+                    a=dict(pl); a.update(s.style(c.get('AppliedCharacterStyle'))); a.update(own(c)); a['_id']=id(c); a['_cs']=c.get('AppliedCharacterStyle')
                     if c.get('RubyFlag')=='1': a['_ruby']=c.get('RubyString')
                     walk(c,pname,pl,a,None)
                 elif t=='Content': content(c,cl)

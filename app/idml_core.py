@@ -270,7 +270,12 @@ class Story:
             raise IdmlError("書式の違う字にまたがる")
         if node.tag != "Content" or len(node) or node.getparent() is not csr:
             raise IdmlError("自動番号や注の中の字には付けられない")
-        s, lo, hi = node.text, at[0].off, at[-1].off + 1
+        return self._isolate_node(node, csr, at[0].off, at[-1].off + 1)
+
+    @staticmethod
+    def _isolate_node(node, csr, lo, hi):
+        """Content（node）の lo〜hi 字目だけを含む CSR を作って返す。"""
+        s = node.text
         kids = _kids(csr)
         i = kids.index(node)
         ind_csr, ind_kid = _sib_indent(csr), _sib_indent(node)

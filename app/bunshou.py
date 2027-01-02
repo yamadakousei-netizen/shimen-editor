@@ -56,14 +56,14 @@ class Bunshou:
         f, cs = self.frames[sid], self.cols[sid]
         if f["n"] == len(cs):                                 # 組んだときに読んだ結果をそのまま使う
             out = [dict(t=c["text"], s=c["style"], r=c["ex"][0], o=[
-                "注%d" % self.doc.endn.get(i, 0) if k == "obj:Endnote" else LABEL.get(k, "印") for k, i in c["obj"]]) for c in cs]
+                "注%d" % self.doc.endn.get(i, 0) if k == "obj:Endnote" else LABEL.get(k, "印") for k, i in c["obj"]], f=self.face_runs(c)) for c in cs]
             tail = f["tail"]
         else:
             ps = self.d.story(sid).paragraphs()
-            out = [dict(t=p.text, s=p.style, r=extras(p)[0], o=["印"] * p.text.count(OBJ)) for p in ps]
+            out = [dict(t=p.text, s=p.style, r=extras(p)[0], o=["印"] * p.text.count(OBJ), f=[]) for p in ps]
             tail = bool(ps) and ps[-1].atoms[-1].kind == "br"
         if not out or tail:
-            out.append(dict(t="", s=out[-1]["s"] if out else self._blank_style(self.d.story(sid)), r=[], o=[]))
+            out.append(dict(t="", s=out[-1]["s"] if out else self._blank_style(self.d.story(sid)), r=[], o=[], f=[]))
         text = "\n".join(p["t"] for p in out)
         size = {n: self.doc.style(self.d.style_ref("ParagraphStyle", n)).get("PointSize", 12) for n in {p["s"] for p in out} if n}
         return dict(sid=sid, paras=out, text=text, size=size, over=self.over.get(sid, 0), flow=f["flow"], vert=f["vert"],

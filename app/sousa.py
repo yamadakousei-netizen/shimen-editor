@@ -23,6 +23,7 @@ from danraku import Danraku
 from matome import Matome
 from nagare import Nagare
 from peiji import Peiji, _n
+from sutairu import Sutairu
 
 NOSTYLE = "CharacterStyle/$ID/[No character style]"
 MAX_UNDO = 200
@@ -39,7 +40,7 @@ def koz_on(on):
     return bool(k)
 
 
-class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou):
+class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou, Sutairu):
     def __init__(self, path):
         self.d = Idml(path)
         self.path = path
@@ -80,8 +81,11 @@ class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou):
             grown = self._grow(op_name, over)
             if grown:
                 msg += "　＋ 本文がつながる頁を %d 頁足す" % grown
-            if op_name != "story.write" and any(v > over.get(k, 0) for k, v in self.over.items() if k in over):
-                raise IdmlError("本文が枠からあふれる")
+            if any(v > over.get(k, 0) for k, v in self.over.items() if k in over):
+                if not op_name.startswith(("story.", "style.", "char.")):
+                    raise IdmlError("本文が枠からあふれる")
+                if op_name != "story.write":                     # 書式の直しは止めず、あふれた字数を知らせる
+                    msg += "　枠からあふれる字が %d 字になった" % sum(self.over.values())
             self.picked = self._pick_again()
         except Exception:
             self._load(before)
@@ -218,7 +222,7 @@ class Shimen(Peiji, Matome, Danraku, Chuuki, Nagare, Bunshou):
         for ch, _, ov, a in chars:
             a = dict(a)
             for k in ("PointSize", "BaselineShift"):
-                if k in ov:
+                if k in ov and (ov[k] is not None or k != "PointSize"):
                     a[k] = float(ov[k] or 0)
             cs.append((ch, a))
         its = kumi.items(dict(chars=cs), 0, True)

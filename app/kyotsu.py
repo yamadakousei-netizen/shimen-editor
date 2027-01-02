@@ -24,7 +24,7 @@ def view():
     return dict(open=True, name=S["name"], koz=S["koz"], colors=d.doc.colors, pages=[byouga.page(d, n) for n in range(len(d.doc.pages))],
                 size=[[p["w"], p["h"], p["name"]] for p in d.doc.pages], log=[x["msg"] for x in d.log],
                 undo=len(d.undo_), redo=len(d.redo_), over=sum(d.over.values()), dirty=len(d.undo_) != S["saved"],
-                pick=d.picked, clip=bool(d.clip), styles=d.style_names(), readonly=sum(1 for c in d.cols.values() for x in c if not x["ok"]), plan=S["plan"])
+                pick=d.picked, clip=bool(d.clip), styles=d.style_names(), cstyles=d.char_style_names(), readonly=sum(1 for c in d.cols.values() for x in c if not x["ok"]), plan=S["plan"])
 
 
 def do(cmd, a):
@@ -51,6 +51,14 @@ def do(cmd, a):
             return d.story_view(a["sid"])
         elif cmd == "hint":
             return d.note_hint(**a)
+        elif cmd == "styles":
+            return d.style_list()
+        elif cmd == "style":
+            return d.style_get(**a)
+        elif cmd == "look":
+            return d.look_get(**a)
+        elif cmd == "style_try":
+            return d.style_try(a["op"], **a["args"])
         elif cmd == "check":
             return dict(found=tenken.run(d))
         elif cmd == "undo":

@@ -1,1 +1,1 @@
-{"py": ["sousa.py", "peiji.py", "matome.py", "danraku.py", "chuuki.py", "nagare.py", "bunshou.py", "tenken.py", "byouga.py", "egaku.py", "kumi.py", "idml_core.py", "idml_yomu.py", "shashin.py", "kyotsu.py", "web_api.py"], "pypdf": "pypdf-7.4.2-py3-none-any.whl"}
+{"py": ["sousa.py", "peiji.py", "matome.py", "danraku.py", "chuuki.py", "nagare.py", "bunshou.py", "sutairu.py", "tenken.py", "byouga.py", "egaku.py", "kumi.py", "idml_core.py", "idml_yomu.py", "shashin.py", "kyotsu.py", "web_api.py"], "pypdf": "pypdf-7.4.2-py3-none-any.whl"}

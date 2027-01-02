@@ -4,7 +4,7 @@ import copy
 
 from idml_core import IdmlError
 
-GROW = ("para.", "note.", "text.", "story.")                          # あふれたときに頁を足してよい操作
+GROW = ("para.", "note.", "text.", "story.", "style.", "char.")                          # あふれたときに頁を足してよい操作
 MAX_GROW = 20
 
 
@@ -23,8 +23,8 @@ class Nagare:
         n = 0
         more = lambda: [k for k, v in self.over.items() if k in over and v > over[k]]
         while self.grow and op_name.startswith(GROW) and more():
-            sid = more()[0]
-            if not self._can_grow(sid):
+            sid = next((k for k in more() if self._can_grow(k)), None)
+            if sid is None:
                 break
             if n >= MAX_GROW:
                 raise IdmlError("本文が枠から大きくあふれる（%d 頁足しても足りない）" % n)
